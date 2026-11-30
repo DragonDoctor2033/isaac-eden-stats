@@ -23,6 +23,7 @@ OUTDIR = os.path.dirname(sys.executable) if FROZEN else HERE        # where eden
 sys.path.insert(0, HERE)
 sys.path.insert(1, os.path.join(HERE, 'vendor'))
 import edencore  # noqa: E402
+import rand_et_missingno  # noqa: E402
 
 eden = edencore
 LOG = os.path.join(os.path.expandvars('%USERPROFILE%'), 'Documents', 'My Games',
@@ -92,7 +93,7 @@ def libra(speed, damage, tears, rng):
     return speed, damage, 30.0 / (fd + 1.0)
 
 
-def final_stats(st, items):
+def final_stats(st, items, extra=()):
     """HUD speed/damage/tears after Eden's starting items. st = eden stat offsets.
     Speed: 1 + d + flat, A Pony at least 1.5, 0.1..2.0. Damage: 3.5*sqrt(1+1.2*ups) + d + flat, then
     multipliers. Tears: Eden offset is a tears-up (negative x0.68665), plus item tears-ups; fire delay
@@ -123,6 +124,12 @@ def final_stats(st, items):
             notes.append('%s: %s, not counted' % (name, UNMODELLED[sp]))
         elif changes:
             used.append(name)
+    for e in extra:                       # per-seed rolls (Experimental Treatment, Purity, ...)
+        sp_flat += e.get('speed_flat', 0.0)
+        d_flat += e.get('damage_flat', 0.0)
+        d_ups += e.get('damage_ups', 0.0)
+        t_up += e.get('tears_up', 0.0)
+        t_flat += e.get('tears_flat', 0.0)
     speed = 1.0 + st['speed'] + sp_flat
     if pony:
         speed = max(speed, 1.5)
@@ -144,11 +151,12 @@ def final_stats(st, items):
     return speed, damage, tears, notes
 
 
-def hearts_text(red, soul, black=0):
+def hearts_text(red, soul, black=0, empty=0):
     """red/soul/black in half hearts -> emoji like the hand-kept sheet."""
     def part(n, full):
         return full * (n // 2) + ('½' + full if n % 2 else '')
-    return part(red, '\u2764\ufe0f') + part(soul, '\U0001f499') + part(black, '\U0001f5a4')
+    return (part(red, '\u2764\ufe0f') + part(empty, '\U0001f90d') + part(soul, '\U0001f499') +
+            part(black, '\U0001f5a4'))
 
 
 # --------------------------------------------------------------------------- save (read-only)
@@ -192,13 +200,25 @@ def compute(seed, slot=None, character=9):
         black += x.get('blackhearts', 0)
     held = [i for i in (r['active'], r['passive']) if i and
             (xml.get(i, {}).get('type') != 'active' or xml.get(i, {}).get('passivecache'))]
-    speed, damage, tears, snotes = final_stats(st, held)
+    extra = []
+    empty = 0
+    if 240 in held:                       # Experimental Treatment: 4 stats up, 2 down, rolled from the seed
+        et = rand_et_missingno.experimental_treatment(r['seed'])
+        extra.append(et)
+        dh = et['hearts'].get('max', 0)
+        if dh > 0:
+            empty += dh                   # AddMaxHearts(+2): an empty container
+        elif dh < 0 and red + soul + black > 2:
+            red = max(red + dh, 0)
+        notes.append('Experimental Treatment: ' + ', '.join(
+            '%s %s' % (k, '+' if v > 0 else '-') for k, v in et['roll'].items() if v))
+    speed, damage, tears, snotes = final_stats(st, held, extra)
     notes += snotes
     if slot:
         ach = achievements(slot)
         if ach and ach[0] < ach[1]:
             notes.append('slot %d has %d/%d achievements: items computed as if all unlocked' % ((slot,) + ach))
-    return dict(seed=r['seed'], seed_str=r['seed_str'], health=hearts_text(red, soul, black),
+    return dict(seed=r['seed'], seed_str=r['seed_str'], health=hearts_text(red, soul, black, empty),
                 passive=r['passive_name'] or '', active=r['active_name'] or '',
                 speed=round(speed, 2), damage=round(damage, 2), tears=round(tears, 2),
                 character=EDEN_TYPES.get(character, str(character)), slot=slot or '',

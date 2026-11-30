@@ -1130,9 +1130,9 @@
   "tears_flat": 0,
   "tears_mult": 1,
   "fire_delay_set": null,
-  "special": "random",
+  "special": "experimental_treatment",
   "conditional": false,
-  "note": "Randomly +4 / -2 of stats: health +-1, damage FLAT +-1, fire rate +-0.5, range +-2.5, shot speed +-0.2, speed +-0.2, luck +-1. Permanent. Wiki gives no probabilities. Random.",
+  "note": "Rolled from the seed: rand_et_missingno.py (verified in game B971 CBZB). Randomly +4 / -2 of stats: health +-1, damage FLAT +-1, fire rate +-0.5, range +-2.5, shot speed +-0.2, speed +-0.2, luck +-1. Permanent. Wiki gives no probabilities. Random.",
   "source": "https://bindingofisaacrebirth.wiki.gg/wiki/Experimental_Treatment"
  },
  {
@@ -1178,9 +1178,9 @@
   "tears_flat": 0,
   "tears_mult": 1,
   "fire_delay_set": null,
-  "special": "random",
+  "special": null,
   "conditional": false,
-  "note": "Rerolled on pickup and each floor: range -2.5/0/+2.5, fire rate -0.5/0/+0.5, shot speed -0.2/0/+0.2, damage FLAT -1/0/+1, luck -1/0/+1. Speed and tears no longer modified. Random.",
+  "note": "No stat change at run start in v1.9.7.20 (code + in game B9Z4 ZKGK); rerolls start on floor 2. Rerolled on pickup and each floor: range -2.5/0/+2.5, fire rate -0.5/0/+0.5, shot speed -0.2/0/+0.2, damage FLAT -1/0/+1, luck -1/0/+1. Speed and tears no longer modified. Random.",
   "source": "https://bindingofisaacrebirth.wiki.gg/wiki/Missing_No."
  },
  {
