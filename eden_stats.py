@@ -122,7 +122,7 @@ def trinket_effect(t, r, items, spawn=None):
     if sp == 'broken_syringe':
         bs = rand_trinkets.broken_syringe(r['seed'], 2 if t & 0x8000 else 1)
         return None, 0, ('trinket: %s - %d%% chance (random, not from the seed) to start with the %s effect; '
-                         'not counted' % (name, round(bs['chance'] * 100), bs['name']))
+                         'not counted in the row' % (name, round(bs['chance'] * 100), bs['name']))
     if sp == 'modeling_clay':
         if spawn is None:
             return None, 0, 'trinket: %s - may copy a random item in the start room only, not counted' % name
@@ -314,6 +314,12 @@ def compute(seed, slot=None, character=9, spawn=None):
         stat_ids.append(zo['item'])
         notes.append('Zodiac: %s' % zo['name'])
     speed, damage, tears, snotes = final_stats(st, stat_ids, extra)
+    if r['trinket'] and r['trinket'] & 0x7fff == 132:   # Broken Syringe: show the stats if it fires at the start
+        cid = rand_trinkets.broken_syringe(r['seed'])['collectible']
+        if cid != 240:                    # Experimental Treatment via the syringe gives no stats
+            a = final_stats(st, stat_ids + [cid], extra)
+            if any(abs(u - v) >= 0.005 for u, v in zip(a[:3], (speed, damage, tears))):
+                notes.append('if Broken Syringe fires: Speed %.2f  Damage %.2f  Tears %.2f' % a[:3])
     notes += snotes
     if slot:
         ach = achievements(slot)
