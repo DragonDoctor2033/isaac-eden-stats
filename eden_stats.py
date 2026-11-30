@@ -24,6 +24,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(1, os.path.join(HERE, 'vendor'))
 import edencore  # noqa: E402
 import rand_et_missingno  # noqa: E402
+import rand_zodiac_purity  # noqa: E402
 
 eden = edencore
 LOG = os.path.join(os.path.expandvars('%USERPROFILE%'), 'Documents', 'My Games',
@@ -65,8 +66,7 @@ def hud_tears(d):
 # --------------------------------------------------------------------------- starting items
 _ITEMS = None
 # stat effects that are not a fixed number at the start of a run (or are not modelled)
-UNMODELLED = {'random': 'random stats', 'purity_aura': 'aura depends on the room',
-              'binge_eater': 'food synergy', 'money_power': 'depends on coins'}
+UNMODELLED = {'random': 'random stats', 'binge_eater': 'food synergy', 'money_power': 'depends on coins'}
 
 
 def item_stats():
@@ -144,8 +144,6 @@ def final_stats(st, items, extra=()):
     tears = 30.0 / (fd + 1.0) * t_mult + t_flat
     if lib:
         speed, damage, tears = libra(speed, damage, tears, 260.0 + st['range'])
-    if 392 in items:
-        notes.append('Zodiac: random zodiac effect, not counted')
     if used:
         notes.append('stats include: ' + ', '.join(used))
     return speed, damage, tears, notes
@@ -212,7 +210,16 @@ def compute(seed, slot=None, character=9):
             red = max(red + dh, 0)
         notes.append('Experimental Treatment: ' + ', '.join(
             '%s %s' % (k, '+' if v > 0 else '-') for k, v in et['roll'].items() if v))
-    speed, damage, tears, snotes = final_stats(st, held, extra)
+    if 407 in held:                       # Purity: aura colour from item 407's RNG (first draw)
+        pu = rand_zodiac_purity.purity(r['seed'])
+        extra.append(pu)
+        notes.append('Purity: %s aura' % pu['color'])
+    stat_ids = list(held)
+    if 392 in held:                       # Zodiac: floor 1 sign from the stage seed, acts like owning it
+        zo = rand_zodiac_purity.zodiac(r['seed'])
+        stat_ids.append(zo['item'])
+        notes.append('Zodiac: %s' % zo['name'])
+    speed, damage, tears, snotes = final_stats(st, stat_ids, extra)
     notes += snotes
     if slot:
         ach = achievements(slot)
