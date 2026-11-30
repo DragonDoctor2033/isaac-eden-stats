@@ -25,7 +25,7 @@ ZODIAC_NAMES = {299: 'Taurus', 300: 'Aries', 301: 'Cancer', 302: 'Leo', 303: 'Vi
 PURITY = 407
 # player+0x192c value -> colour and stat (EvaluateItems v1.9.7.20)
 PURITY_COLORS = {
-    0: ('red', {'damage_flat': 4.0}),     # 0x76e9a0: damage accumulator (+0x1474) += 4.0 (0xbcf94c)
+    0: ('red', {'damage_ups': 4.0}),      # 0x76e9a0: damage-up accumulator (+0x1474) += 4.0 (0xbcf94c); HUD BWMG PHSF 8.83
     1: ('blue', {'tears_flat': 2.0}),     # 0x76ccf9: flat tears/s sum += 2.0 (0xbcf820)
     2: ('yellow', {'speed_flat': 0.5}),   # 0x771508: speed (+0x1568) += 0.5 (0xbcf4c0)
     3: ('orange', {'range_flat': 3.0}),   # 0x77055c: range (+0x1484) += 120 units (0xbcfbf8) = 3.0 HUD
@@ -70,7 +70,7 @@ def purity(start_seed, draws=1):
     out.update(stat)
     out.update(color=color, code=code,
                where='aura active (TemporaryEffects 407) -> EvaluateItems adds a flat amount by colour: '
-                     'red +4 flat damage (with Eden offset, before multipliers), blue +2.0 flat tears/s '
+                     'red +4 damage ups (inside the sqrt, like 4 damage-up items), blue +2.0 flat tears/s '
                      '(same sum as Capricorn/Pisces), yellow +0.5 flat speed, orange +3.0 range')
     return out
 
@@ -89,7 +89,7 @@ if __name__ == '__main__':
         rng_add = 0.0
         if purity_stat:
             db[-PURITY] = dict(id=-PURITY, name='Purity aura', speed_flat=purity_stat['speed_flat'],
-                               damage_flat=purity_stat['damage_flat'], tears_flat=purity_stat['tears_flat'])
+                               damage_flat=purity_stat['damage_flat'], damage_ups=purity_stat['damage_ups'], tears_flat=purity_stat['tears_flat'])
             extra = extra + [-PURITY]
             rng_add = purity_stat['range_flat']
         sp, dm, te, notes = es.final_stats(st, [it.active, it.passive] + extra)

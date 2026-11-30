@@ -1676,7 +1676,7 @@
   "fire_delay_set": null,
   "special": "purity",
   "conditional": true,
-  "note": "Aura colour rolled from the seed: rand_zodiac_purity.py (yellow verified in game B91E ZL1V). Random aura color per room, removed on damage: Red +4 damage (flat), Blue +2.0 fire rate (flat), Yellow +0.5 speed, Orange +3.0 range. Wiki does NOT say which aura is active at start. UNCLEAR; values left 0.",
+  "note": "Aura colour rolled from the seed: rand_zodiac_purity.py (all 4 colours verified in game: yellow B91E ZL1V, red BWMG PHSF, blue BRX7 XAWG, orange BQHX 7K9V). Random aura color per room, removed on damage: Red +4 damage ups (inside sqrt, not flat), Blue +2.0 fire rate (flat), Yellow +0.5 speed, Orange +3.0 range. Wiki does NOT say which aura is active at start. UNCLEAR; values left 0.",
   "source": "https://bindingofisaacrebirth.wiki.gg/wiki/Purity"
  },
  {
