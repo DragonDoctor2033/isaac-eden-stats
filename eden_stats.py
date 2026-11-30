@@ -3,7 +3,7 @@
     python -I eden_stats.py watch [--xlsx FILE] [--from-start]   follow log.txt, add a row per new Eden run
     python -I eden_stats.py "XK10 E1L2" [--slot N] [--add]       print one seed's row (and add it with --add)
 
-Eden's start is computed from the seed (edencore -> isaac-seed-inspector/tools/eden.py, read-only).
+Eden's start is computed from the seed (edencore.py + data/, self-contained; port of isaac-seed-inspector's eden.py).
 The game's own log.txt gives the seed, the save slot, the character and the items it really gave,
 which are used as a cross-check."""
 import argparse
@@ -15,17 +15,19 @@ import re
 import struct
 import sys
 import time
-import xml.etree.ElementTree as ET
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+FROZEN = getattr(sys, 'frozen', False)
+RESDIR = getattr(sys, '_MEIPASS', HERE)                              # bundled data (exe) or source dir
+OUTDIR = os.path.dirname(sys.executable) if FROZEN else HERE        # where eden_runs.xlsx goes
 sys.path.insert(0, HERE)
 sys.path.insert(1, os.path.join(HERE, 'vendor'))
 import edencore  # noqa: E402
 
-eden = edencore.eden
+eden = edencore
 LOG = os.path.join(os.path.expandvars('%USERPROFILE%'), 'Documents', 'My Games',
                    'Binding of Isaac Repentance+', 'log.txt')
-XLSX = os.path.join(HERE, 'eden_runs.xlsx')
+XLSX = os.path.join(OUTDIR, 'eden_runs.xlsx')
 EDEN_TYPES = {9: 'Eden', 30: 'Tainted Eden'}
 
 HEADERS = ['#', 'Seed:', 'Health:', 'Passive:', 'Active:', 'Speed:', 'Damage:', 'Tears:', 'Goal:',
@@ -33,24 +35,9 @@ HEADERS = ['#', 'Seed:', 'Health:', 'Passive:', 'Active:', 'Speed:', 'Damage:', 
 WIDTHS = [5, 12, 16, 24, 24, 8, 8, 8, 12, 12, 13, 6, 17, 60]
 
 
-# --------------------------------------------------------------------------- items.xml extras
-_XML = None
-
-
 def _xml():
-    """collectible id -> dict(cache, maxhearts, soulhearts, blackhearts) from the extracted items.xml."""
-    global _XML
-    if _XML is None:
-        _XML = {}
-        root = ET.parse(os.path.join(eden.RES, 'items.xml')).getroot()
-        for el in root:
-            if el.tag in ('passive', 'active', 'familiar'):
-                _XML[int(el.get('id'))] = dict(
-                    type=el.tag, cache=(el.get('cache') or '').split(),
-                    maxhearts=int(el.get('maxhearts') or 0), soulhearts=int(el.get('soulhearts') or 0),
-                    blackhearts=int(el.get('blackhearts') or 0),
-                    passivecache=el.get('passivecache') == 'true')
-    return _XML
+    """collectible id -> dict(type, maxhearts, soulhearts, blackhearts, passivecache) (data/eden_data.json)."""
+    return edencore.COLL
 
 
 STAT_CACHE = {'speed': 'speed', 'damage': 'damage', 'firedelay': 'tears', 'all': 'all stats'}
@@ -86,7 +73,7 @@ def item_stats():
     global _ITEMS
     if _ITEMS is None:
         import json
-        with open(os.path.join(HERE, 'research', 'item_stats.json'), encoding='utf-8') as f:
+        with open(os.path.join(RESDIR, 'research', 'item_stats.json'), encoding='utf-8') as f:
             _ITEMS = {e['id']: e for e in json.load(f)}
     return _ITEMS
 
@@ -232,7 +219,7 @@ def check_against_log(row, logged_coll, logged_trink):
             msg += '; extra items from the log (Eden\'s Blessing?): ' + ', '.join(eden.coll_name(i) for i in extra)
         return True, msg
     names = ', '.join('%d %s' % (i, eden.coll_name(i)) for i in got) or '-'
-    tn = ', '.join(eden.trinket_name(t) for t in logged_trink) or '-'
+    tn = ', '.join(str(t) for t in logged_trink) or '-'
     return False, ('LOG MISMATCH: game gave %s; trinket %s. Items in this row are taken from the log; '
                    'stats/health may be wrong (game version changed?)' % (names, tn))
 
@@ -417,7 +404,9 @@ def watch(xlsx, log=LOG, from_start=False, poll=1.0, once=False):
 
 # --------------------------------------------------------------------------- CLI
 def main(argv):
-    if argv and argv[0] == 'watch':
+    if not argv:
+        argv = ['watch']                   # double-click on the exe / bat: start the watcher
+    if argv[0] == 'watch':
         ap = argparse.ArgumentParser(prog='eden_stats.py watch')
         ap.add_argument('--xlsx', default=XLSX)
         ap.add_argument('--log', default=LOG)
