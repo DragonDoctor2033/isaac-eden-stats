@@ -25,6 +25,7 @@ sys.path.insert(1, os.path.join(HERE, 'vendor'))
 import edencore  # noqa: E402
 import rand_et_missingno  # noqa: E402
 import rand_zodiac_purity  # noqa: E402
+import rand_trinkets  # noqa: E402
 
 eden = edencore
 LOG = os.path.join(os.path.expandvars('%USERPROFILE%'), 'Documents', 'My Games',
@@ -98,7 +99,7 @@ def trinket_name(t):
     return trinket_data()['names'].get(str(t & 0x7fff), 'trinket %d' % (t & 0x7fff))
 
 
-def trinket_effect(t, r, items):
+def trinket_effect(t, r, items, spawn=None):
     """Eden's starting trinket -> (extra stat dict or None, red hearts added (half), note).
     Amounts x trinket multiplier: 1, +1 golden, +1 with Mom's Box (439) (GetTrinketMultiplier 0x7d42c0)."""
     tid = t & 0x7fff
@@ -108,8 +109,26 @@ def trinket_effect(t, r, items):
     if not e:
         return None, 0, 'trinket: %s' % name
     sp = e.get('special')
-    if sp in ('error', 'broken_syringe', 'modeling_clay'):
-        return None, 0, 'trinket: %s, random effect, not counted' % name
+    if sp == 'error':                     # acts as one trinket per room, from the room's spawn seed
+        if spawn is None:
+            return None, 0, ('trinket: %s - acts as a trinket picked by the start room seed; '
+                             'only the watcher (log.txt) knows it, not counted' % name)
+        eid = rand_trinkets.error_trinket(spawn)
+        if eid == 75 or str(eid) not in trinket_data()['names']:
+            return None, 0, 'trinket: %s acting as trinket %d (no stat effect)' % (name, eid)
+        ex, _, n2 = trinket_effect(eid | (t & 0x8000), r, items, spawn)
+        return ex, 0, 'trinket: %s acting as %s%s' % (name, trinket_name(eid),
+                                                      n2[n2.index(' ('):] if ' (' in n2 else ' (no stat effect)')
+    if sp == 'broken_syringe':
+        bs = rand_trinkets.broken_syringe(r['seed'], 2 if t & 0x8000 else 1)
+        return None, 0, ('trinket: %s - %d%% chance (random, not from the seed) to start with the %s effect; '
+                         'not counted' % (name, round(bs['chance'] * 100), bs['name']))
+    if sp == 'modeling_clay':
+        if spawn is None:
+            return None, 0, 'trinket: %s - may copy a random item in the start room only, not counted' % name
+        mc = rand_trinkets.modeling_clay(spawn, 2 if t & 0x8000 else 1)
+        return None, 0, ('trinket: %s - %s' % (name, 'copies a random item in the start room only, not counted'
+                                               if mc['triggers'] else 'no effect in the start room'))
     if sp == 'rainbow_worm':
         return None, 0, 'trinket: %s (first 3 s = Pulse Worm, no stats; then cycles worms)' % name
     if sp == 'cracked_crown':
@@ -251,7 +270,7 @@ def achievements(slot):
 
 
 # --------------------------------------------------------------------------- one run -> row
-def compute(seed, slot=None, character=9):
+def compute(seed, slot=None, character=9, spawn=None):
     r = eden.eden_start(seed)
     st = r['stats']
     xml = _xml()
@@ -284,7 +303,7 @@ def compute(seed, slot=None, character=9):
         notes.append('Purity: %s aura' % pu['color'])
     if r['trinket']:
         all_items = [i for i in (r['active'], r['passive']) if i]
-        tx, dred, tnote = trinket_effect(r['trinket'], r, all_items)
+        tx, dred, tnote = trinket_effect(r['trinket'], r, all_items, spawn)
         if tx:
             extra.append(tx)
         red += dred
@@ -419,7 +438,7 @@ class Watcher:
             if kind != 'New':
                 return            # Continue / Daily / Rerun / Net: not a fresh run start
             self.run = dict(seed=int(m.group(2)), slot=int(m.group(4)), log_slot=self.slot, char=None,
-                            coll=[], trink=[], room=False)
+                            coll=[], trink=[], room=False, spawn=None)
             return
         r = self.run
         if r is None:
@@ -435,6 +454,11 @@ class Watcher:
         if 'Room 1.2(Start Room)' in s or '(Start Room)' in s:
             r['room'] = True
             return
+        if r['room'] and r['spawn'] is None and 'SpawnRNG seed:' in s:
+            m = re.search(r'SpawnRNG seed: (\d+)', s)
+            if m:
+                r['spawn'] = int(m.group(1))     # start room seed (Error / Modeling Clay)
+            return
         m = RE_ADD.search(s)
         if m:
             (r['coll'] if m.group(1) == 'collectible' else r['trink']).append(int(m.group(2)))
@@ -447,7 +471,7 @@ class Watcher:
         if not r or r['char'] not in EDEN_TYPES:
             return
         slot = r['slot'] or r['log_slot']
-        row = compute(r['seed'], slot, r['char'])
+        row = compute(r['seed'], slot, r['char'], r['spawn'])
         if r['log_slot'] and r['log_slot'] != r['slot']:
             row['notes'].append('slot: seed line says %d, last loaded save %d' % (r['slot'], r['log_slot']))
         ok, msg = check_against_log(row, r['coll'], r['trink'])
@@ -526,6 +550,8 @@ def main(argv):
     ap.add_argument('--tainted', action='store_true', help='Tainted Eden (same start as Eden)')
     ap.add_argument('--add', action='store_true', help='also add the row to the xlsx')
     ap.add_argument('--xlsx', default=XLSX)
+    ap.add_argument('--spawn', type=int, help='start room SpawnRNG seed from log.txt (Error / Modeling Clay); '
+                    'looked up in log.txt automatically if this seed was played')
     a = ap.parse_args(argv)
     s = ' '.join(a.seed).strip()
     if len(s.replace(' ', '')) != 8:
@@ -534,7 +560,14 @@ def main(argv):
         edencore.str2seed(s)
     except ValueError as e:
         ap.error('bad seed: %s' % e)
-    row = compute(s, a.slot, 30 if a.tainted else 9)
+    spawn = a.spawn
+    if spawn is None:
+        try:
+            num = edencore.str2seed(s)
+            spawn = next((sp for sd, sp, _ in reversed(rand_trinkets.log_runs()) if sd == num), None)
+        except (OSError, ValueError):
+            pass
+    row = compute(s, a.slot, 30 if a.tainted else 9, spawn)
     print_row(row)
     if a.add:
         res = add_with_retry(row, a.xlsx)

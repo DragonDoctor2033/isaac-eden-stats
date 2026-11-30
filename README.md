@@ -43,7 +43,13 @@
 - **Libra:** формула взята из кода игры (v1.9.7.20). Скрин 4ZF3 XYFD совпал полностью: 1.01 / 3.59 / 2.78, дальность 6.60.
 - **Брелоки** (стартовый брелок Эдема, в 1 забеге из 3) учитываются по коду игры: черви на слёзы, Curved Horn, Goat Hoof,
   Cancer, Lazy Worm, Black Feather, Vibrant/Dim Bulb, Equality!, Cracked Crown, Mother's Kiss; золотой брелок — x2,
-  с Mom's Box — ещё +1. В notes пишется брелок и учтён ли он. Error, Broken Syringe, Modeling Clay случайны и не считаются.
+  с Mom's Box — ещё +1. В notes пишется брелок и учтён ли он.
+  Случайные брелоки (`rand_trinkets.py`, `research/re_random_trinkets.md`):
+  - Error в каждой комнате работает как другой брелок, выбранный по сиду комнаты. Сид стартовой комнаты игра пишет в log.txt
+    (`SpawnRNG seed` после `Start Room`), поэтому ватчер считает Error точно; ручной режим берёт его из лога, если сид там есть, или из `--spawn N`.
+  - Broken Syringe с шансом 25% (золотой 50%) даёт на старте эффект шприца. Какой шприц — известно по сиду и пишется в notes,
+    а сработает ли — решает таймер, не сид, поэтому в статы не входит.
+  - Modeling Clay может скопировать случайный предмет только на стартовую комнату — в статы не входит.
   Скринами из игры подтверждены Curved Horn (CDFA LQR7), Goat Hoof (TPCC X46Q), Cancer (2YME CK2F),
   Equality! (KR6M ZXJJ), Lazy Worm (9MMJ H6B2), Mother's Kiss (N681 7G49); Ring Worm — строкой CY6V XL27 вашей таблицы.
 - **Эффекты остальных предметов** (`research/item_stats.json`) собраны с bindingofisaacrebirth.wiki.gg.
