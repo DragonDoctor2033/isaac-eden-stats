@@ -5,9 +5,9 @@
 (`Документы\My Games\Binding of Isaac Repentance+\log.txt`) и считает старт Эдема по сиду.
 
 ## Отдать другому человеку
-Достаточно папки `dist\`: `eden-stats.exe` (Python не нужен) и `README.txt` с инструкцией.
-Двойной щелчок по exe запускает слежение, а `eden_runs.xlsx` появляется рядом с exe.
-Пересобрать exe: `build.bat` (нужен `pip install pyinstaller`).
+`python -I tools/make_package.py` собирает `dist\eden-stats\` и `dist\eden-stats.zip`. Это открытый Python-код без exe:
+`eden_stats.py`, `edencore.py`, `data\`, `research\`, `eden-stats.bat` и `README.txt` с инструкцией.
+Нужны Python 3 и openpyxl (bat поставит его через pip, если его нет). Таблица `eden_runs.xlsx` появится в той же папке.
 
 ## Как пользоваться
 - **`eden-watch.bat`** — запустить перед игрой или во время игры; окно консоли оставить открытым.
