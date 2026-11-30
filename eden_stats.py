@@ -29,9 +29,8 @@ XLSX = os.path.join(HERE, 'eden_runs.xlsx')
 EDEN_TYPES = {9: 'Eden', 30: 'Tainted Eden'}
 
 HEADERS = ['#', 'Seed:', 'Health:', 'Passive:', 'Active:', 'Speed:', 'Damage:', 'Tears:', 'Goal:',
-           'Finish Time:', 'Pocket:', 'Pickups:', 'Other stats (offsets):', 'Character:', 'Slot:',
-           'Date:', 'Check / notes:']
-WIDTHS = [5, 12, 16, 24, 24, 8, 8, 8, 12, 12, 26, 16, 34, 13, 6, 17, 60]
+           'Finish Time:', 'Character:', 'Slot:', 'Date:', 'Check / notes:']
+WIDTHS = [5, 12, 16, 24, 24, 8, 8, 8, 12, 12, 13, 6, 17, 60]
 
 
 # --------------------------------------------------------------------------- items.xml extras
@@ -75,6 +74,89 @@ def hud_tears(d):
     return 30.0 / (max(fd, 5.0) + 1.0)
 
 
+# --------------------------------------------------------------------------- starting items
+_ITEMS = None
+# stat effects that are not a fixed number at the start of a run (or are not modelled)
+UNMODELLED = {'random': 'random stats', 'purity_aura': 'aura depends on the room',
+              'binge_eater': 'food synergy', 'money_power': 'depends on coins'}
+
+
+def item_stats():
+    """id -> stat effect at run start (research/item_stats.json, from the wiki; checks in README)."""
+    global _ITEMS
+    if _ITEMS is None:
+        import json
+        with open(os.path.join(HERE, 'research', 'item_stats.json'), encoding='utf-8') as f:
+            _ITEMS = {e['id']: e for e in json.load(f)}
+    return _ITEMS
+
+
+def libra(speed, damage, tears, rng):
+    """Libra (EvaluateItems tail, v1.9.7.20 0x77840d): averages DPS, speed and range, then sets them back.
+    rng in range units (40 = 1.0 on the HUD)."""
+    fd = 30.0 / tears - 1.0
+    l1 = math.sqrt(damage * 30.0 / (fd + 1.0)) ** 0.65 * 2.161616086959839 - 2.0
+    a = ((rng - 230.0) / 60.0 + 2.0 + speed * 4.5 - 2.0 + 2.0 * l1) * 0.25
+    if a <= -2.0:
+        return (a + 2.0) / 4.5, 0.0, 30.0 / 10001.0
+    speed = (a + 2.0) / 4.5
+    fd = 30.0 / ((a + 2.0) * 0.4716111421585083) ** 1.3333333730697632 - 1.0
+    damage = ((a + 2.0) * 0.4481935203075409) ** 1.7857142686843872
+    return speed, damage, 30.0 / (fd + 1.0)
+
+
+def final_stats(st, items):
+    """HUD speed/damage/tears after Eden's starting items. st = eden stat offsets.
+    Speed: 1 + d + flat, A Pony at least 1.5, 0.1..2.0. Damage: 3.5*sqrt(1+1.2*ups) + d + flat, then
+    multipliers. Tears: Eden offset is a tears-up (negative x0.68665), plus item tears-ups; fire delay
+    16-6*sqrt(1.3x+1)-6*min(x,0) >= 5; tears = 30/(delay+1) * multipliers + flat. Libra last."""
+    db = item_stats()
+    sp_flat = d_ups = d_flat = t_up = t_flat = 0.0
+    d_mult = t_mult = 1.0
+    pony = haemo = lib = False
+    notes, used = [], []
+    for i in items:
+        e = db.get(i)
+        if not e:
+            continue
+        name = eden.coll_name(i)
+        sp_flat += e.get('speed_flat') or 0
+        d_ups += e.get('damage_ups') or 0
+        d_flat += e.get('damage_flat') or 0
+        d_mult *= e.get('damage_mult') or 1
+        t_up += e.get('tears_up') or 0
+        t_flat += e.get('tears_flat') or 0
+        t_mult *= e.get('tears_mult') or 1
+        sp = e.get('special') or ''
+        pony |= sp.startswith('pony_min_speed')
+        haemo |= sp == 'fire_delay_formula_change'
+        lib |= sp == 'libra'
+        changes = any(e.get(k) for k in ('speed_flat', 'damage_ups', 'damage_flat', 'tears_up', 'tears_flat')) or             (e.get('damage_mult') or 1) != 1 or (e.get('tears_mult') or 1) != 1 or pony or haemo or lib
+        if sp in UNMODELLED:
+            notes.append('%s: %s, not counted' % (name, UNMODELLED[sp]))
+        elif changes:
+            used.append(name)
+    speed = 1.0 + st['speed'] + sp_flat
+    if pony:
+        speed = max(speed, 1.5)
+    speed = min(max(speed, 0.1), 2.0)
+    damage = (3.5 * math.sqrt(max(1.0 + 1.2 * d_ups, 0.0)) + st['damage'] + d_flat) * d_mult
+    x = st['tears'] + t_up
+    if x < 0:
+        x *= 0.6866549849510193
+    fd = max(16.0 - 6.0 * math.sqrt(max(x * 1.3 + 1.0, 0.0)) - 6.0 * min(x, 0.0), 5.0)
+    if haemo:
+        fd = fd * 2.0 + 11.0
+    tears = 30.0 / (fd + 1.0) * t_mult + t_flat
+    if lib:
+        speed, damage, tears = libra(speed, damage, tears, 260.0 + st['range'])
+    if 392 in items:
+        notes.append('Zodiac: random zodiac effect, not counted')
+    if used:
+        notes.append('stats include: ' + ', '.join(used))
+    return speed, damage, tears, notes
+
+
 def hearts_text(red, soul, black=0):
     """red/soul/black in half hearts -> emoji like the hand-kept sheet."""
     def part(n, full):
@@ -114,7 +196,6 @@ def compute(seed, slot=None, character=9):
     xml = _xml()
     red, soul, black = r['red_hearts'], r['soul_hearts'], 0
     notes = []
-    stat_items = []
     for i in (r['active'], r['passive']):
         if not i:
             continue
@@ -122,31 +203,18 @@ def compute(seed, slot=None, character=9):
         red += x.get('maxhearts', 0)
         soul += x.get('soulhearts', 0)
         black += x.get('blackhearts', 0)
-        # an active item's cache only matters while held if it is marked passivecache (e.g. A Pony)
-        held = x.get('type') != 'active' or x.get('passivecache')
-        what = sorted({STAT_CACHE[c] for c in x.get('cache', ()) if c in STAT_CACHE}) if held else []
-        if what:
-            stat_items.append('%s (%s)' % (eden.coll_name(i), ', '.join(what)))
-    if stat_items:
-        notes.append('item may change the stats: ' + '; '.join(stat_items))
-    pocket = []
-    if r['trinket']:
-        pocket.append(r['trinket_name'])
-    if r['card']:
-        pocket.append(r['card_name'])
-    if r['pill']:
-        pocket.append('%s (%s)' % (r['pill_name'], r.get('pill_effect_name') or '?'))
-    pick = ', '.join('%d %s' % (r[k], k) for k in ('coins', 'bombs', 'keys') if r[k])
-    other = 'range %+.2f, shot speed %+.2f, luck %+.2f' % (st['range'] / 40.0, st['shotspeed'], st['luck'])
+    held = [i for i in (r['active'], r['passive']) if i and
+            (xml.get(i, {}).get('type') != 'active' or xml.get(i, {}).get('passivecache'))]
+    speed, damage, tears, snotes = final_stats(st, held)
+    notes += snotes
     if slot:
         ach = achievements(slot)
         if ach and ach[0] < ach[1]:
             notes.append('slot %d has %d/%d achievements: items computed as if all unlocked' % ((slot,) + ach))
     return dict(seed=r['seed'], seed_str=r['seed_str'], health=hearts_text(red, soul, black),
                 passive=r['passive_name'] or '', active=r['active_name'] or '',
-                speed=round(hud_speed(st['speed']), 2), damage=round(hud_damage(st['damage']), 2),
-                tears=round(hud_tears(st['tears']), 2), pocket=', '.join(pocket), pickups=pick,
-                other=other, character=EDEN_TYPES.get(character, str(character)), slot=slot or '',
+                speed=round(speed, 2), damage=round(damage, 2), tears=round(tears, 2),
+                character=EDEN_TYPES.get(character, str(character)), slot=slot or '',
                 notes=notes, active_id=r['active'], passive_id=r['passive'],
                 trinket_id=(r['trinket'] or 0) & 0x7fff)
 
@@ -179,7 +247,7 @@ def apply_log_items(row, logged_coll):
 
 def row_values(row, n):
     return [n, row['seed_str'], row['health'], row['passive'], row['active'], row['speed'], row['damage'],
-            row['tears'], None, None, row['pocket'], row['pickups'], row['other'], row['character'],
+            row['tears'], None, None, row['character'],
             row['slot'], row.get('date') or datetime.datetime.now().strftime('%Y-%m-%d %H:%M'),
             '; '.join(row['notes'])]
 
@@ -190,11 +258,6 @@ def print_row(row):
     print('  Active : %s' % (row['active'] or '-'))
     print('  Passive: %s' % (row['passive'] or '-'))
     print('  Speed %.2f  Damage %.2f  Tears %.2f' % (row['speed'], row['damage'], row['tears']))
-    if row['pocket']:
-        print('  Pocket : %s' % row['pocket'])
-    if row['pickups']:
-        print('  Pickups: %s' % row['pickups'])
-    print('  Other  : %s' % row['other'])
     for n in row['notes']:
         print('  ! ' + n)
 
