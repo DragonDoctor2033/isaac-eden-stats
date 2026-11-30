@@ -1,0 +1,396 @@
+"""Eden start logger for The Binding of Isaac: Repentance+ (no mod in the game).
+
+    python -I eden_stats.py watch [--xlsx FILE] [--from-start]   follow log.txt, add a row per new Eden run
+    python -I eden_stats.py "XK10 E1L2" [--slot N] [--add]       print one seed's row (and add it with --add)
+
+Eden's start is computed from the seed (edencore -> isaac-seed-inspector/tools/eden.py, read-only).
+The game's own log.txt gives the seed, the save slot, the character and the items it really gave,
+which are used as a cross-check."""
+import argparse
+import datetime
+import glob
+import math
+import os
+import re
+import struct
+import sys
+import time
+import xml.etree.ElementTree as ET
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(1, os.path.join(HERE, 'vendor'))
+import edencore  # noqa: E402
+
+eden = edencore.eden
+LOG = os.path.join(os.path.expandvars('%USERPROFILE%'), 'Documents', 'My Games',
+                   'Binding of Isaac Repentance+', 'log.txt')
+XLSX = os.path.join(HERE, 'eden_runs.xlsx')
+EDEN_TYPES = {9: 'Eden', 30: 'Tainted Eden'}
+
+HEADERS = ['#', 'Seed:', 'Health:', 'Passive:', 'Active:', 'Speed:', 'Damage:', 'Tears:', 'Goal:',
+           'Finish Time:', 'Pocket:', 'Pickups:', 'Other stats (offsets):', 'Character:', 'Slot:',
+           'Date:', 'Check / notes:']
+WIDTHS = [5, 12, 16, 24, 24, 8, 8, 8, 12, 12, 26, 16, 34, 13, 6, 17, 60]
+
+
+# --------------------------------------------------------------------------- items.xml extras
+_XML = None
+
+
+def _xml():
+    """collectible id -> dict(cache, maxhearts, soulhearts, blackhearts) from the extracted items.xml."""
+    global _XML
+    if _XML is None:
+        _XML = {}
+        root = ET.parse(os.path.join(eden.RES, 'items.xml')).getroot()
+        for el in root:
+            if el.tag in ('passive', 'active', 'familiar'):
+                _XML[int(el.get('id'))] = dict(
+                    type=el.tag, cache=(el.get('cache') or '').split(),
+                    maxhearts=int(el.get('maxhearts') or 0), soulhearts=int(el.get('soulhearts') or 0),
+                    blackhearts=int(el.get('blackhearts') or 0),
+                    passivecache=el.get('passivecache') == 'true')
+    return _XML
+
+
+STAT_CACHE = {'speed': 'speed', 'damage': 'damage', 'firedelay': 'tears', 'all': 'all stats'}
+
+
+# --------------------------------------------------------------------------- stats as the HUD shows them
+def hud_speed(d):
+    return 1.0 + d
+
+
+def hud_damage(d):
+    return 3.5 + d
+
+
+def hud_tears(d):
+    """Tears/s for Eden with no tear items: EvaluateItems (v1.9.7.20 0x76ca6c..0x76cc63): the Eden offset
+    is a tears-up value, negative values are scaled by 0.68665; fire delay = 16 - 6*sqrt(1.3x+1) - 6*min(x,0),
+    at least 5; tears = 30 / (delay + 1)."""
+    x = d if d >= 0 else d * 0.6866549849510193
+    fd = 16.0 - 6.0 * math.sqrt(max(x * 1.3 + 1.0, 0.0)) - 6.0 * min(x, 0.0)
+    return 30.0 / (max(fd, 5.0) + 1.0)
+
+
+def hearts_text(red, soul, black=0):
+    """red/soul/black in half hearts -> emoji like the hand-kept sheet."""
+    def part(n, full):
+        return full * (n // 2) + ('½' + full if n % 2 else '')
+    return part(red, '\u2764\ufe0f') + part(soul, '\U0001f499') + part(black, '\U0001f5a4')
+
+
+# --------------------------------------------------------------------------- save (read-only)
+def find_save(slot):
+    roots = [os.path.expandvars(r'%ProgramFiles(x86)%\Steam\userdata'), r'C:\Program Files (x86)\Steam\userdata']
+    found = []
+    for r in roots:
+        found += glob.glob(os.path.join(r, '*', '250900', 'remote', 'rep+persistentgamedata%d.dat' % slot))
+    return max(found, key=os.path.getmtime) if found else None
+
+
+def achievements(slot):
+    """(unlocked, total) from chunk 1 of rep+persistentgamedata<slot>.dat, or None."""
+    p = find_save(slot) if slot else None
+    if not p:
+        return None
+    try:
+        d = open(p, 'rb').read()
+        ctype, _size, n = struct.unpack_from('<3I', d, 20)
+        if not d.startswith(b'ISAACNGSAVE') or ctype != 1:
+            return None
+        a = d[32:32 + n]
+        return sum(1 for b in a[1:] if b), n - 1
+    except (OSError, struct.error):
+        return None
+
+
+# --------------------------------------------------------------------------- one run -> row
+def compute(seed, slot=None, character=9):
+    r = eden.eden_start(seed)
+    st = r['stats']
+    xml = _xml()
+    red, soul, black = r['red_hearts'], r['soul_hearts'], 0
+    notes = []
+    stat_items = []
+    for i in (r['active'], r['passive']):
+        if not i:
+            continue
+        x = xml.get(i, {})
+        red += x.get('maxhearts', 0)
+        soul += x.get('soulhearts', 0)
+        black += x.get('blackhearts', 0)
+        # an active item's cache only matters while held if it is marked passivecache (e.g. A Pony)
+        held = x.get('type') != 'active' or x.get('passivecache')
+        what = sorted({STAT_CACHE[c] for c in x.get('cache', ()) if c in STAT_CACHE}) if held else []
+        if what:
+            stat_items.append('%s (%s)' % (eden.coll_name(i), ', '.join(what)))
+    if stat_items:
+        notes.append('item may change the stats: ' + '; '.join(stat_items))
+    pocket = []
+    if r['trinket']:
+        pocket.append(r['trinket_name'])
+    if r['card']:
+        pocket.append(r['card_name'])
+    if r['pill']:
+        pocket.append('%s (%s)' % (r['pill_name'], r.get('pill_effect_name') or '?'))
+    pick = ', '.join('%d %s' % (r[k], k) for k in ('coins', 'bombs', 'keys') if r[k])
+    other = 'range %+.2f, shot speed %+.2f, luck %+.2f' % (st['range'] / 40.0, st['shotspeed'], st['luck'])
+    if slot:
+        ach = achievements(slot)
+        if ach and ach[0] < ach[1]:
+            notes.append('slot %d has %d/%d achievements: items computed as if all unlocked' % ((slot,) + ach))
+    return dict(seed=r['seed'], seed_str=r['seed_str'], health=hearts_text(red, soul, black),
+                passive=r['passive_name'] or '', active=r['active_name'] or '',
+                speed=round(hud_speed(st['speed']), 2), damage=round(hud_damage(st['damage']), 2),
+                tears=round(hud_tears(st['tears']), 2), pocket=', '.join(pocket), pickups=pick,
+                other=other, character=EDEN_TYPES.get(character, str(character)), slot=slot or '',
+                notes=notes, active_id=r['active'], passive_id=r['passive'],
+                trinket_id=(r['trinket'] or 0) & 0x7fff)
+
+
+def check_against_log(row, logged_coll, logged_trink):
+    """Compare computed items with the 'Adding ...' lines the game wrote for this run."""
+    exp = [i for i in (row['active_id'], row['passive_id']) if i]
+    got = list(logged_coll)
+    exp_t = [row['trinket_id']] if row['trinket_id'] else []
+    got_t = [t & 0x7fff for t in logged_trink]
+    if got[:len(exp)] == exp and got_t[:len(exp_t)] == exp_t:
+        msg = 'log check OK (items match the game)'
+        extra = got[len(exp):]
+        if extra:
+            msg += '; extra items from the log (Eden\'s Blessing?): ' + ', '.join(eden.coll_name(i) for i in extra)
+        return True, msg
+    names = ', '.join('%d %s' % (i, eden.coll_name(i)) for i in got) or '-'
+    tn = ', '.join(eden.trinket_name(t) for t in logged_trink) or '-'
+    return False, ('LOG MISMATCH: game gave %s; trinket %s. Items in this row are taken from the log; '
+                   'stats/health may be wrong (game version changed?)' % (names, tn))
+
+
+def apply_log_items(row, logged_coll):
+    xml = _xml()
+    act = [i for i in logged_coll if xml.get(i, {}).get('type') == 'active']
+    pas = [i for i in logged_coll if xml.get(i, {}).get('type') != 'active']
+    row['active'] = ', '.join(eden.coll_name(i) for i in act)
+    row['passive'] = ', '.join(eden.coll_name(i) for i in pas)
+
+
+def row_values(row, n):
+    return [n, row['seed_str'], row['health'], row['passive'], row['active'], row['speed'], row['damage'],
+            row['tears'], None, None, row['pocket'], row['pickups'], row['other'], row['character'],
+            row['slot'], row.get('date') or datetime.datetime.now().strftime('%Y-%m-%d %H:%M'),
+            '; '.join(row['notes'])]
+
+
+def print_row(row):
+    print('%s  %s  [%s]' % (row['seed_str'], row['character'], ('slot %s' % row['slot']) if row['slot'] else 'slot ?'))
+    print('  Health : %s' % row['health'])
+    print('  Active : %s' % (row['active'] or '-'))
+    print('  Passive: %s' % (row['passive'] or '-'))
+    print('  Speed %.2f  Damage %.2f  Tears %.2f' % (row['speed'], row['damage'], row['tears']))
+    if row['pocket']:
+        print('  Pocket : %s' % row['pocket'])
+    if row['pickups']:
+        print('  Pickups: %s' % row['pickups'])
+    print('  Other  : %s' % row['other'])
+    for n in row['notes']:
+        print('  ! ' + n)
+
+
+# --------------------------------------------------------------------------- xlsx
+def _open_book(path):
+    import openpyxl
+    from openpyxl.styles import Font
+    if os.path.exists(path):
+        wb = openpyxl.load_workbook(path)
+        return wb, wb.active
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = 'Eden'
+    ws.append(HEADERS)
+    for c in ws[1]:
+        c.font = Font(bold=True)
+    for i, w in enumerate(WIDTHS):
+        ws.column_dimensions[openpyxl.utils.get_column_letter(i + 1)].width = w
+    ws.freeze_panes = 'A2'
+    return wb, ws
+
+
+def add_row(row, path=XLSX):
+    """Append the row unless its seed is already in the file. Returns 'added', 'duplicate' or raises."""
+    wb, ws = _open_book(path)
+    seeds = {str(ws.cell(r, 2).value).strip().upper() for r in range(2, ws.max_row + 1)}
+    if row['seed_str'] in seeds:
+        return 'duplicate'
+    n = ws.max_row          # header is row 1 -> number of data rows + 1
+    ws.append(row_values(row, n))
+    for c in ('F', 'G', 'H'):
+        ws['%s%d' % (c, ws.max_row)].number_format = '0.00'
+    wb.save(path)
+    return 'added'
+
+
+def add_with_retry(row, path):
+    while True:
+        try:
+            return add_row(row, path)
+        except PermissionError:
+            print('  ! %s is open in another program (Excel?). Close it; retrying in 5 s...' % os.path.basename(path))
+            time.sleep(5)
+
+
+# --------------------------------------------------------------------------- log watcher
+RE_SLOT = re.compile(r'Loading PersistentGameData from Steam Cloud: rep\+persistentgamedata(\d+)\.dat')
+RE_SEED = re.compile(r'RNG Start Seed: (\S{4} \S{4}) \((\d+)\) \[(\w+), (\d+)\]')
+RE_PLAYER = re.compile(r'Initialized player with Variant 0 and Subtype (\d+)')
+RE_ADD = re.compile(r'Adding (collectible|trinket) (\d+) \(.*?\) to player 0 ')
+
+
+class Watcher:
+    def __init__(self, xlsx):
+        self.xlsx = xlsx
+        self.slot = None
+        self.run = None         # dict(seed, slot, kind, char, coll, trink, room)
+
+    def line(self, s):
+        m = RE_SLOT.search(s)
+        if m:
+            self.slot = int(m.group(1))
+            return
+        m = RE_SEED.search(s)
+        if m:
+            self.finish()
+            kind = m.group(3)
+            self.run = None
+            if kind != 'New':
+                return            # Continue / Daily / Rerun / Net: not a fresh run start
+            self.run = dict(seed=int(m.group(2)), slot=int(m.group(4)), log_slot=self.slot, char=None,
+                            coll=[], trink=[], room=False)
+            return
+        r = self.run
+        if r is None:
+            return
+        if r['char'] is None:
+            m = RE_PLAYER.search(s)
+            if m:
+                r['char'] = int(m.group(1))
+                if r['char'] not in EDEN_TYPES:
+                    print('%s  new run: character %d (not Eden), skipped' % (_now(), r['char']))
+                    self.run = None
+            return
+        if 'Room 1.2(Start Room)' in s or '(Start Room)' in s:
+            r['room'] = True
+            return
+        m = RE_ADD.search(s)
+        if m:
+            (r['coll'] if m.group(1) == 'collectible' else r['trink']).append(int(m.group(2)))
+            return
+        if r['room'] and ('Saving PersistentGameData' in s or 'Level::Init' in s or re.search(r'\] - Room \d', s)):
+            self.finish()
+
+    def finish(self):
+        r, self.run = self.run, None
+        if not r or r['char'] not in EDEN_TYPES:
+            return
+        slot = r['slot'] or r['log_slot']
+        row = compute(r['seed'], slot, r['char'])
+        if r['log_slot'] and r['log_slot'] != r['slot']:
+            row['notes'].append('slot: seed line says %d, last loaded save %d' % (r['slot'], r['log_slot']))
+        ok, msg = check_against_log(row, r['coll'], r['trink'])
+        if not ok:
+            apply_log_items(row, r['coll'])
+        row['notes'].insert(0, msg)
+        print('\n%s  new %s run' % (_now(), row['character']))
+        print_row(row)
+        res = add_with_retry(row, self.xlsx)
+        print('  -> %s' % ('added to ' + os.path.basename(self.xlsx) if res == 'added' else
+                            'seed already in the file, not added'))
+
+
+def _now():
+    return datetime.datetime.now().strftime('%H:%M:%S')
+
+
+def watch(xlsx, log=LOG, from_start=False, poll=1.0, once=False):
+    w = Watcher(xlsx)
+    pos = 0
+    if not from_start and os.path.exists(log):
+        # skip what is already in the log, but remember the last loaded save slot
+        with open(log, 'rb') as f:
+            data = f.read()
+        for s in data.decode('utf-8', 'replace').splitlines():
+            m = RE_SLOT.search(s)
+            if m:
+                w.slot = int(m.group(1))
+        pos = len(data)
+    print('Watching %s' % log)
+    print('Rows go to %s. Start an Eden run in the game; Ctrl+C to stop.' % xlsx)
+    buf = b''
+    while True:
+        try:
+            st = os.stat(log)
+            if st.st_size < pos:
+                pos, buf = 0, b''          # the game rewrote log.txt (restart)
+                w.run = None
+                print('%s  log.txt restarted' % _now())
+            if st.st_size > pos:
+                with open(log, 'rb') as f:
+                    f.seek(pos)
+                    chunk = f.read()
+                pos += len(chunk)
+                buf += chunk
+                *lines, buf = buf.split(b'\n')
+                for ln in lines:
+                    w.line(ln.decode('utf-8', 'replace'))
+        except FileNotFoundError:
+            pass
+        if once:
+            w.finish()
+            return
+        time.sleep(poll)
+
+
+# --------------------------------------------------------------------------- CLI
+def main(argv):
+    if argv and argv[0] == 'watch':
+        ap = argparse.ArgumentParser(prog='eden_stats.py watch')
+        ap.add_argument('--xlsx', default=XLSX)
+        ap.add_argument('--log', default=LOG)
+        ap.add_argument('--from-start', action='store_true', help='also process runs already in log.txt')
+        ap.add_argument('--once', action='store_true', help='read the log once and exit (tests)')
+        a = ap.parse_args(argv[1:])
+        try:
+            watch(a.xlsx, a.log, a.from_start or a.once, once=a.once)
+        except KeyboardInterrupt:
+            pass
+        return 0
+    ap = argparse.ArgumentParser(prog='eden_stats.py', description='Eden start for a seed')
+    ap.add_argument('seed', nargs='+', help='seed like "XK10 E1L2" (or XK10E1L2)')
+    ap.add_argument('--slot', type=int, default=1, help='save slot (only used for the unlock warning; default 1)')
+    ap.add_argument('--tainted', action='store_true', help='Tainted Eden (same start as Eden)')
+    ap.add_argument('--add', action='store_true', help='also add the row to the xlsx')
+    ap.add_argument('--xlsx', default=XLSX)
+    a = ap.parse_args(argv)
+    s = ' '.join(a.seed).strip()
+    if len(s.replace(' ', '')) != 8:
+        ap.error('seed must be 8 characters')
+    try:
+        edencore.str2seed(s)
+    except ValueError as e:
+        ap.error('bad seed: %s' % e)
+    row = compute(s, a.slot, 30 if a.tainted else 9)
+    print_row(row)
+    if a.add:
+        res = add_with_retry(row, a.xlsx)
+        print('-> %s' % ('added to ' + a.xlsx if res == 'added' else 'seed already in the file, not added'))
+    return 0
+
+
+if __name__ == '__main__':
+    try:
+        sys.stdout.reconfigure(encoding='utf-8', line_buffering=True)
+    except Exception:
+        pass
+    sys.exit(main(sys.argv[1:]))
