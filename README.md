@@ -63,7 +63,10 @@
 
 ## Устройство
 - `eden_stats.py` — следит за логом, формирует строку и пишет xlsx.
-- `edencore.py` — обёртка над `D:\Tools\isaac-seed-inspector\tools\eden.py` (только импорт, сам инспектор не меняется).
+- `edencore.py` — самостоятельный расчёт старта Эдема (порт `eden.py` из isaac-seed-inspector), данные в `data/eden_data.json`.
+  Расчёт совпал с инспектором на 102 000 сидах (`tests/compare_portable.py`).
+- `tools/make_data.py` + `edencore_dev.py` — только для разработчика: пересобрать `data/eden_data.json` из инспектора и игры.
+- `research/item_stats.json` — эффекты стартовых предметов на статы (по вики; Libra — по коду игры).
 - `tests/verify.py` — сверка с вашей таблицей (`tests/sheet_2026-11-30.csv`) и с логами инспектора.
 
 Строки лога, по которым работает watcher: `RNG Start Seed: XXXX XXXX (n) [New, <слот>]`,
