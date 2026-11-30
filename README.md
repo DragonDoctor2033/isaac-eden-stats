@@ -39,12 +39,13 @@
 ## Насколько точно (проверено 2026-11-30)
 - **Ваша таблица, 59 забегов:** сердца совпали в 57 строках (в двух оставшихся у вас стоит «?»).
   Speed, Damage и Tears совпали до сотых в 58 строках. Оставшаяся:
-  - H473 KWHF — похоже, Damage и Tears переставлены местами.
+  - H473 KWHF — в таблице Damage и Tears переставлены местами (скрин из игры: урон 3.64, слёзы 3.35, как в расчёте).
 - **Libra:** формула взята из кода игры (v1.9.7.20). Скрин 4ZF3 XYFD совпал полностью: 1.01 / 3.59 / 2.78, дальность 6.60.
 - **Брелоки** (стартовый брелок Эдема, в 1 забеге из 3) учитываются по коду игры: черви на слёзы, Curved Horn, Goat Hoof,
   Cancer, Lazy Worm, Black Feather, Vibrant/Dim Bulb, Equality!, Cracked Crown, Mother's Kiss; золотой брелок — x2,
   с Mom's Box — ещё +1. В notes пишется брелок и учтён ли он. Error, Broken Syringe, Modeling Clay случайны и не считаются.
-  Ring Worm подтверждён строкой CY6V XL27 вашей таблицы (5.00).
+  Скринами из игры подтверждены Curved Horn (CDFA LQR7), Goat Hoof (TPCC X46Q), Cancer (2YME CK2F),
+  Equality! (KR6M ZXJJ), Lazy Worm (9MMJ H6B2), Mother's Kiss (N681 7G49); Ring Worm — строкой CY6V XL27 вашей таблицы.
 - **Эффекты остальных предметов** (`research/item_stats.json`) собраны с bindingofisaacrebirth.wiki.gg.
   На ваших строках подтверждены A Pony, Thunder Thighs, Stop Watch, Mutant Spider, 2Spooky, Libra; прочие — по вики.
   Эффекты, которые выглядят случайными, тоже считаются по сиду (`rand_et_missingno.py`, `rand_zodiac_purity.py`), и все сверены со скринами из игры:
