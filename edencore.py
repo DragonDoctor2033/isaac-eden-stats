@@ -163,13 +163,21 @@ def eden_stats(seed):
     soul = (s2 % (4 - (s1 & 3))) * 2
     if red == 0 and soul <= 2:
         soul = 4
+    coins = bombs = keys = 0
     st = s3 = nxt(s2, SH_EDEN)
     if s3 % 3:
         st = s4 = nxt(s3, SH_EDEN)
         if s4 & 1:
             st = s5 = nxt(s4, SH_EDEN)
-            if s5 % 3 != 1:
+            r = s5 % 3
+            if r == 0:
                 st = nxt(s5, SH_EDEN)
+                coins = st % 5 + 1
+            elif r == 1:
+                keys = 1
+            else:
+                st = nxt(s5, SH_EDEN)
+                bombs = st % 2 + 1
     t = []
     for _ in range(6):
         st = nxt(st, SH_EDEN)
@@ -182,7 +190,7 @@ def eden_stats(seed):
         shotspeed=_f32(_f32(t[4] * 0.5) - 0.25),
         luck=_f32(_f32(t[5] + t[5]) - 1.0),
     )
-    return dict(red_hearts=red, soul_hearts=soul, stats=stats)
+    return dict(red_hearts=red, soul_hearts=soul, coins=coins, bombs=bombs, keys=keys, stats=stats)
 
 
 def coll_name(i):

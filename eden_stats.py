@@ -79,6 +79,62 @@ def item_stats():
     return _ITEMS
 
 
+_TRINKETS = None
+EVIL_ITEMS = (79, 80, 215, 216, 230, 260, 262, 339, 344, 654)   # Black Feather (exe 0x76e828)
+STAT_KEYS = ('speed_flat', 'damage_ups', 'damage_flat', 'damage_post', 'tears_up', 'tears_flat')
+
+
+def trinket_data():
+    """research/trinket_stats.json: trinket names and start-of-run stat effects (from the exe, re_trinkets.md)."""
+    global _TRINKETS
+    if _TRINKETS is None:
+        import json
+        with open(os.path.join(RESDIR, 'research', 'trinket_stats.json'), encoding='utf-8') as f:
+            _TRINKETS = json.load(f)
+    return _TRINKETS
+
+
+def trinket_name(t):
+    return trinket_data()['names'].get(str(t & 0x7fff), 'trinket %d' % (t & 0x7fff))
+
+
+def trinket_effect(t, r, items):
+    """Eden's starting trinket -> (extra stat dict or None, red hearts added (half), note).
+    Amounts x trinket multiplier: 1, +1 golden, +1 with Mom's Box (439) (GetTrinketMultiplier 0x7d42c0)."""
+    tid = t & 0x7fff
+    mult = 1 + (1 if t & 0x8000 else 0) + (1 if 439 in items else 0)
+    name = trinket_name(t) + (' (golden)' if t & 0x8000 else '') + (" (Mom's Box x%d)" % mult if 439 in items else '')
+    e = trinket_data()['effects'].get(str(tid))
+    if not e:
+        return None, 0, 'trinket: %s' % name
+    sp = e.get('special')
+    if sp in ('error', 'broken_syringe', 'modeling_clay'):
+        return None, 0, 'trinket: %s, random effect, not counted' % name
+    if sp == 'rainbow_worm':
+        return None, 0, 'trinket: %s (first 3 s = Pulse Worm, no stats; then cycles worms)' % name
+    if sp == 'cracked_crown':
+        return dict(crown=0.2 * mult), 0, 'trinket: %s (+%d%% of stats above base)' % (name, 20 * mult)
+    coll = edencore.COLL
+    act = coll.get(r['active'] or 0, {})
+    k = 1.0
+    if tid == 100:                        # Vibrant Bulb: active fully charged (Eden's starts full unless initcharge)
+        mc, ic = act.get('maxcharges', 0), act.get('initcharge')
+        k = 1.0 if mc > 0 and (ic is None or ic >= mc) else 0.0
+    elif tid == 101:                      # Dim Bulb: active at 0 charge
+        k = 1.0 if act.get('maxcharges', 0) > 0 and act.get('initcharge') == 0 else 0.0
+    elif tid == 103:                      # Equality!: coins == bombs == keys
+        c = [r.get(x, 0) + sum(coll.get(i, {}).get(x, 0) for i in items) for x in ('coins', 'bombs', 'keys')]
+        k = 1.0 if c[0] == c[1] == c[2] else 0.0
+    elif tid == 80:                       # Black Feather: 0.5 per evil item held
+        k = float(sum(1 for i in items if i in EVIL_ITEMS))
+    if tid == 156:                        # Mother's Kiss: +mult filled containers
+        return None, 2 * mult, 'trinket: %s (+%d heart)' % (name, mult)
+    out = {x: (e.get(x) or 0.0) * mult * k for x in STAT_KEYS}
+    if not k:
+        return None, 0, 'trinket: %s (inactive at start)' % name
+    return out, 0, 'trinket: %s (counted)' % name
+
+
 def libra(speed, damage, tears, rng):
     """Libra (EvaluateItems tail, v1.9.7.20 0x77840d): averages DPS, speed and range, then sets them back.
     rng in range units (40 = 1.0 on the HUD)."""
@@ -124,7 +180,11 @@ def final_stats(st, items, extra=()):
             notes.append('%s: %s, not counted' % (name, UNMODELLED[sp]))
         elif changes:
             used.append(name)
-    for e in extra:                       # per-seed rolls (Experimental Treatment, Purity, ...)
+    crown = 0.0
+    d_post = 0.0
+    for e in extra:                       # per-seed rolls (Experimental Treatment, Purity, ...) and the trinket
+        crown += e.get('crown', 0.0)
+        d_post += e.get('damage_post', 0.0)
         sp_flat += e.get('speed_flat', 0.0)
         d_flat += e.get('damage_flat', 0.0)
         d_ups += e.get('damage_ups', 0.0)
@@ -133,15 +193,23 @@ def final_stats(st, items, extra=()):
     speed = 1.0 + st['speed'] + sp_flat
     if pony:
         speed = max(speed, 1.5)
+    if crown and speed > 1.0:             # Cracked Crown (exe 0x7715e0)
+        speed += (speed - 1.0) * crown
     speed = min(max(speed, 0.1), 2.0)
     damage = (3.5 * math.sqrt(max(1.0 + 1.2 * d_ups, 0.0)) + st['damage'] + d_flat) * d_mult
+    if crown and damage > 3.5:            # Cracked Crown (exe 0x76f413), before Lazy Worm
+        damage += (damage - 3.5) * crown
+    damage += d_post
     x = st['tears'] + t_up
     if x < 0:
         x *= 0.6866549849510193
     fd = max(16.0 - 6.0 * math.sqrt(max(x * 1.3 + 1.0, 0.0)) - 6.0 * min(x, 0.0), 5.0)
     if haemo:
         fd = fd * 2.0 + 11.0
-    tears = 30.0 / (fd + 1.0) * t_mult + t_flat
+    tears = 30.0 / (fd + 1.0) * t_mult
+    if crown and tears > 30.0 / 11.0:     # Cracked Crown (exe 0x76cc94), before flat tears/s
+        tears += (tears - 30.0 / 11.0) * crown
+    tears += t_flat
     if lib:
         speed, damage, tears = libra(speed, damage, tears, 260.0 + st['range'])
     if used:
@@ -214,6 +282,13 @@ def compute(seed, slot=None, character=9):
         pu = rand_zodiac_purity.purity(r['seed'])
         extra.append(pu)
         notes.append('Purity: %s aura' % pu['color'])
+    if r['trinket']:
+        all_items = [i for i in (r['active'], r['passive']) if i]
+        tx, dred, tnote = trinket_effect(r['trinket'], r, all_items)
+        if tx:
+            extra.append(tx)
+        red += dred
+        notes.append(tnote)
     stat_ids = list(held)
     if 392 in held:                       # Zodiac: floor 1 sign from the stage seed, acts like owning it
         zo = rand_zodiac_purity.zodiac(r['seed'])
