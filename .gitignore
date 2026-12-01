@@ -4,3 +4,4 @@ eden_runs.xlsx
 ~$*.xlsx
 dist/
 tests/sheet_*.csv
+eden_runs*.xlsx
