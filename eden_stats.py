@@ -420,7 +420,7 @@ def place_images(ws, imgs):
     import io
     ws._images = []
     names = None
-    px = item_images.PX
+    px = item_images.SHOW
     for r in range(2, ws.max_row + 1):
         any_pic = False
         for col in ITEM_COLS:
@@ -452,7 +452,7 @@ def place_images(ws, imgs):
                 cell.comment = None
         if any_pic:
             ws.row_dimensions[r].height = (px + 6) * 0.75
-        elif ws.row_dimensions[r].height == (px + 6) * 0.75:
+        elif ws.row_dimensions[r].height in {(s + 6) * 0.75 for s in range(16, 129)}:
             ws.row_dimensions[r].height = None
 
 
@@ -601,6 +601,7 @@ def setup_images(a, ask=False):
     """--images DIR / --no-images -> global IMAGES. Prints where the pictures come from."""
     global IMAGES
     IMAGES = None
+    item_images.SHOW = max(16, min(128, a.image_size))
     if a.no_images:
         print('item pictures: off (names)')
         return
@@ -636,6 +637,8 @@ def _img_args(ap):
     ap.add_argument('--images', metavar='DIR', help='folder with the unpacked game pictures (found automatically '
                     r'in <game>\extracted_resources)')
     ap.add_argument('--no-images', action='store_true', help='write item names instead of pictures')
+    ap.add_argument('--image-size', type=int, default=item_images.SHOW, metavar='PX',
+                    help='picture size in the sheet, pixels (default %(default)s)')
 
 
 def main(argv):

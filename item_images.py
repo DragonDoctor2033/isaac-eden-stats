@@ -12,7 +12,8 @@ import subprocess
 
 GAME_DIR_NAME = 'The Binding of Isaac Rebirth'
 SUB = os.path.join('resources', 'gfx', 'items')
-PX = 64                                    # 32x32 sprite, scaled x2 without smoothing
+PX = 64                                    # stored: 32x32 sprite scaled x2 without smoothing
+SHOW = 44                                  # shown in the sheet (px); --image-size
 
 
 def steam_libraries():
