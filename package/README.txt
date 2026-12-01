@@ -22,9 +22,12 @@ python eden_stats.py refresh — переделать картинки во вс
    (Или из консоли: python eden_stats.py)
 2. Играйте. На каждый новый забег за Эдема (или Порченого Эдема) в окне появится строка,
    и она же добавится в eden_runs.xlsx в этой же папке.
-   Колонки: #, Seed, Health, Passive, Active, Speed, Damage, Tears, Goal, Finish Time (последние две — для вас),
+   Колонки: #, Seed, Health, Passive, Active, Speed, Damage, Tears, Goal (для вас), Finish Time,
    персонаж, слот, дата, сверка.
 3. Остановить — закрыть окно или Ctrl+C.
+
+   Finish Time заполняется само: при победе (финальная заставка) — время забега по кадрам игры (паузы не
+   считаются); при смерти — "-", а примерное время смерти пишется в notes.
 
 Проверить конкретный сид:
    python eden_stats.py "XK10 E1L2"          показать старт

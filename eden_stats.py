@@ -485,6 +485,33 @@ RE_SLOT = re.compile(r'Loading PersistentGameData from Steam Cloud: rep\+persist
 RE_SEED = re.compile(r'RNG Start Seed: (\S{4} \S{4}) \((\d+)\) \[(\w+), (\d+)\]')
 RE_PLAYER = re.compile(r'Initialized player with Variant 0 and Subtype (\d+)')
 RE_ADD = re.compile(r'Adding (collectible|trinket) (\d+) \(.*?\) to player 0 ')
+RE_FRAME = re.compile(r'\[Frame:? (\d+)\]')
+RE_CUTSCENE = re.compile(r'playing cutscene (\d+) \((.*?)\)')
+FPS = 30                                  # game logic frames per second (the [Frame N] counter)
+
+
+def fmt_time(sec):
+    sec = int(sec)
+    return '%d:%02d:%02d' % (sec // 3600, sec // 60 % 60, sec % 60) if sec >= 3600 else '%d:%02d' % (sec // 60, sec % 60)
+
+
+def set_finish(seed_str, value, note, path=XLSX):
+    """Finish Time (and a note) for the row with this seed. Returns False if there is no such row."""
+    while True:
+        try:
+            wb, ws = _open_book(path)
+            for r in range(2, ws.max_row + 1):
+                if str(ws.cell(r, 2).value).strip().upper() == seed_str:
+                    ws.cell(r, 10).value = value
+                    old = ws.cell(r, 14).value or ''
+                    ws.cell(r, 14).value = (old + '; ' if old else '') + note
+                    place_images(ws, IMAGES)
+                    wb.save(path)
+                    return True
+            return False
+        except PermissionError:
+            print('  ! %s is open in another program (Excel?). Close it; retrying in 5 s...' % os.path.basename(path))
+            time.sleep(5)
 
 
 class Watcher:
@@ -492,6 +519,35 @@ class Watcher:
         self.xlsx = xlsx
         self.slot = None
         self.run = None         # dict(seed, slot, kind, char, coll, trink, room)
+        self.live = True        # lines arrive as the game writes them (wall clock means something)
+        self.timing = None      # Eden run being played: dict(seed_str, frame, t, cut) for Finish Time
+
+    def track(self, s):
+        """Finish Time. The game logs '[Frame N]' (game frames, 30/s, pauses not counted) on room and stage
+        transitions. Win: an ending cutscene, then the main menu -> time of the last transition (the jump into
+        the chest etc.). Death: 'Game Over' has no frame -> last frame + wall clock since it (approximate)."""
+        tm = self.timing
+        m = RE_FRAME.search(s)
+        if m:
+            tm.update(frame=int(m.group(1)), t=time.monotonic(), cut=None)
+            return
+        m = RE_CUTSCENE.search(s)
+        if m and m.group(1) != '1':           # 1 = intro
+            tm['cut'] = m.group(2)
+            return
+        if 'Game Over.' in s:
+            sec = tm['frame'] / FPS + ((time.monotonic() - tm['t']) if self.live else 0)
+            self.timing = None
+            note = 'died at ~%s' % fmt_time(sec)
+            print('%s  %s: %s' % (_now(), tm['seed_str'], note))
+            set_finish(tm['seed_str'], '-', note, self.xlsx)
+            return
+        if 'Menu Manager Init' in s:
+            self.timing = None
+            if tm['cut']:
+                v = fmt_time(tm['frame'] / FPS)
+                print('%s  %s: finished (%s ending) in %s' % (_now(), tm['seed_str'], tm['cut'], v))
+                set_finish(tm['seed_str'], v, 'finished: %s ending' % tm['cut'], self.xlsx)
 
     def line(self, s):
         m = RE_SLOT.search(s)
@@ -503,11 +559,20 @@ class Watcher:
             self.finish()
             kind = m.group(3)
             self.run = None
+            self.timing = None
+            if kind == 'Continue':            # Save & Quit, then Continue: keep timing that run
+                self.timing = dict(seed_str=m.group(1), frame=0, t=time.monotonic(), cut=None, cont=True)
+                return
             if kind != 'New':
-                return            # Continue / Daily / Rerun / Net: not a fresh run start
+                return            # Daily / Rerun / Net: not a fresh run start
             self.run = dict(seed=int(m.group(2)), slot=int(m.group(4)), log_slot=self.slot, char=None,
                             coll=[], trink=[], room=False, spawn=None)
             return
+        if self.timing is not None:
+            if self.timing.get('cont') and RE_PLAYER.search(s) and int(RE_PLAYER.search(s).group(1)) not in EDEN_TYPES:
+                self.timing = None
+                return
+            self.track(s)
         r = self.run
         if r is None:
             return
@@ -551,6 +616,8 @@ class Watcher:
         res = add_with_retry(row, self.xlsx)
         print('  -> %s' % ('added to ' + os.path.basename(self.xlsx) if res == 'added' else
                             'seed already in the file, not added'))
+        if res == 'added':
+            self.timing = dict(seed_str=row['seed_str'], frame=0, t=time.monotonic(), cut=None)
 
 
 def _now():
@@ -559,6 +626,7 @@ def _now():
 
 def watch(xlsx, log=LOG, from_start=False, poll=1.0, once=False):
     w = Watcher(xlsx)
+    w.live = not from_start
     pos = 0
     if not from_start and os.path.exists(log):
         # skip what is already in the log, but remember the last loaded save slot
