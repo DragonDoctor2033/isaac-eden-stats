@@ -5,7 +5,7 @@ import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, 'dist', 'eden-stats')
-FILES = ['eden_stats.py', 'edencore.py', 'rand_et_missingno.py', 'rand_zodiac_purity.py', 'rand_trinkets.py', 'data/eden_data.json', 'research/item_stats.json', 'research/trinket_stats.json']
+FILES = ['eden_stats.py', 'edencore.py', 'rand_et_missingno.py', 'rand_zodiac_purity.py', 'rand_trinkets.py', 'item_images.py', 'data/eden_data.json', 'research/item_stats.json', 'research/trinket_stats.json']
 if os.path.isdir(OUT):
     shutil.rmtree(OUT)
 for f in FILES:

@@ -26,6 +26,7 @@ import edencore  # noqa: E402
 import rand_et_missingno  # noqa: E402
 import rand_zodiac_purity  # noqa: E402
 import rand_trinkets  # noqa: E402
+import item_images  # noqa: E402
 
 eden = edencore
 LOG = os.path.join(os.path.expandvars('%USERPROFILE%'), 'Documents', 'My Games',
@@ -395,6 +396,66 @@ def _open_book(path):
     return wb, ws
 
 
+IMAGES = None                             # item_images.Images when pictures are on (set in main)
+ITEM_COLS = (4, 5)                        # Passive, Active
+RE_IDS = re.compile(r'#(\d+)')
+
+
+def _name_ids():
+    out = {}
+    for i, c in sorted(edencore.COLL.items()):
+        out.setdefault(c['name'].lower(), i)
+    return out
+
+
+def place_images(ws, imgs):
+    """Item cells as pictures: the name moves into the cell comment ("Name #id"), the picture is anchored
+    in the cell. openpyxl drops pictures when it loads a file, so all rows are redone on every save.
+    Old rows with names are converted too. imgs=None turns pictures back into names."""
+    from openpyxl.comments import Comment
+    from openpyxl.drawing.image import Image
+    from openpyxl.drawing.spreadsheet_drawing import OneCellAnchor, AnchorMarker
+    from openpyxl.drawing.xdr import XDRPositiveSize2D
+    from openpyxl.utils.units import pixels_to_EMU
+    import io
+    ws._images = []
+    names = None
+    px = item_images.PX
+    for r in range(2, ws.max_row + 1):
+        any_pic = False
+        for col in ITEM_COLS:
+            cell = ws.cell(r, col)
+            if cell.comment and RE_IDS.search(cell.comment.text or ''):
+                ids = [int(x) for x in RE_IDS.findall(cell.comment.text)]
+            elif isinstance(cell.value, str) and cell.value.strip():
+                names = names or _name_ids()
+                ids = [names.get(n.strip().lower()) for n in cell.value.split(', ')]
+                if None in ids:
+                    continue                  # not an item name we know: leave the cell as it is
+            else:
+                continue
+            pics = [imgs.png('collectibles', i) for i in ids] if imgs else []
+            label = ', '.join('%s #%d' % (edencore.coll_name(i), i) for i in ids)
+            if pics and all(pics):
+                cell.value = None
+                cell.comment = Comment(label, 'eden_stats', width=200, height=40)
+                for k, data in enumerate(pics):
+                    im = Image(io.BytesIO(data))
+                    im.anchor = OneCellAnchor(
+                        _from=AnchorMarker(col=col - 1, colOff=pixels_to_EMU(4 + k * (px + 4)),
+                                           row=r - 1, rowOff=pixels_to_EMU(3)),
+                        ext=XDRPositiveSize2D(pixels_to_EMU(px), pixels_to_EMU(px)))
+                    ws.add_image(im)
+                any_pic = True
+            elif cell.value is None:          # pictures off / missing: back to names
+                cell.value = ', '.join(edencore.coll_name(i) for i in ids)
+                cell.comment = None
+        if any_pic:
+            ws.row_dimensions[r].height = (px + 6) * 0.75
+        elif ws.row_dimensions[r].height == (px + 6) * 0.75:
+            ws.row_dimensions[r].height = None
+
+
 def add_row(row, path=XLSX):
     """Append the row unless its seed is already in the file. Returns 'added', 'duplicate' or raises."""
     wb, ws = _open_book(path)
@@ -405,6 +466,7 @@ def add_row(row, path=XLSX):
     ws.append(row_values(row, n))
     for c in ('F', 'G', 'H'):
         ws['%s%d' % (c, ws.max_row)].number_format = '0.00'
+    place_images(ws, IMAGES)
     wb.save(path)
     return 'added'
 
@@ -535,16 +597,81 @@ def watch(xlsx, log=LOG, from_start=False, poll=1.0, once=False):
 
 
 # --------------------------------------------------------------------------- CLI
+def setup_images(a, ask=False):
+    """--images DIR / --no-images -> global IMAGES. Prints where the pictures come from."""
+    global IMAGES
+    IMAGES = None
+    if a.no_images:
+        print('item pictures: off (names)')
+        return
+    try:
+        import PIL  # noqa: F401
+    except ImportError:
+        print('item pictures: the Pillow package is missing (python -m pip install pillow); using names')
+        return
+    d = item_images.find_images_dir(a.images)
+    if not d:
+        ex = item_images.extractor_path()
+        if ex and ask and sys.stdin and sys.stdin.isatty():
+            q = input('item pictures: not found. Unpack the game resources now with the game\'s own ResourceExtractor\n'
+                      '  (%s, ~1 GB into the game folder, a few minutes)? [y/N] ' % ex)
+            if q.strip().lower() in ('y', 'yes', 'д', 'да') and item_images.run_extractor():
+                d = item_images.find_images_dir()
+        if d:
+            pass
+        elif ex:
+            print('item pictures: not found; using names.\n  To get them, unpack the game resources once with '
+                  "the game's own tool:\n    python eden_stats.py extract      (runs %s)" % ex)
+        else:
+            print('item pictures: not found; using names.\n  Unpack the game resources with '
+                  r'tools\ResourceExtractor\ResourceExtractor.exe from the game folder, '
+                  'or point to them: --images <folder>')
+        if not d:
+            return
+    IMAGES = item_images.Images(d)
+    print('item pictures: %s (%d items)' % (d, len(IMAGES)))
+
+
+def _img_args(ap):
+    ap.add_argument('--images', metavar='DIR', help='folder with the unpacked game pictures (found automatically '
+                    r'in <game>\extracted_resources)')
+    ap.add_argument('--no-images', action='store_true', help='write item names instead of pictures')
+
+
 def main(argv):
     if not argv:
         argv = ['watch']                   # double-click on the exe / bat: start the watcher
+    if argv[0] == 'extract':
+        if item_images.find_images_dir():
+            print('already unpacked:', item_images.find_images_dir())
+            return 0
+        if not item_images.extractor_path():
+            print('ResourceExtractor.exe not found in the game folder (Steam libraries searched)')
+            return 1
+        ok = item_images.run_extractor()
+        print('done: %s' % item_images.find_images_dir() if ok and item_images.find_images_dir() else 'failed')
+        return 0 if item_images.find_images_dir() else 1
+    if argv[0] == 'refresh':
+        ap = argparse.ArgumentParser(prog='eden_stats.py refresh',
+                                     description='redo item pictures (or names) in the whole xlsx')
+        ap.add_argument('--xlsx', default=XLSX)
+        _img_args(ap)
+        a = ap.parse_args(argv[1:])
+        setup_images(a)
+        wb, ws = _open_book(a.xlsx)
+        place_images(ws, IMAGES)
+        wb.save(a.xlsx)
+        print('ok:', a.xlsx)
+        return 0
     if argv[0] == 'watch':
         ap = argparse.ArgumentParser(prog='eden_stats.py watch')
+        _img_args(ap)
         ap.add_argument('--xlsx', default=XLSX)
         ap.add_argument('--log', default=LOG)
         ap.add_argument('--from-start', action='store_true', help='also process runs already in log.txt')
         ap.add_argument('--once', action='store_true', help='read the log once and exit (tests)')
         a = ap.parse_args(argv[1:])
+        setup_images(a, ask=True)
         try:
             watch(a.xlsx, a.log, a.from_start or a.once, once=a.once)
         except KeyboardInterrupt:
@@ -555,6 +682,7 @@ def main(argv):
     ap.add_argument('--slot', type=int, default=1, help='save slot (only used for the unlock warning; default 1)')
     ap.add_argument('--tainted', action='store_true', help='Tainted Eden (same start as Eden)')
     ap.add_argument('--add', action='store_true', help='also add the row to the xlsx')
+    _img_args(ap)
     ap.add_argument('--xlsx', default=XLSX)
     ap.add_argument('--spawn', type=int, help='start room SpawnRNG seed from log.txt (Error / Modeling Clay); '
                     'looked up in log.txt automatically if this seed was played')
@@ -576,6 +704,7 @@ def main(argv):
     row = compute(s, a.slot, 30 if a.tainted else 9, spawn)
     print_row(row)
     if a.add:
+        setup_images(a)
         res = add_with_retry(row, a.xlsx)
         print('-> %s' % ('added to ' + a.xlsx if res == 'added' else 'seed already in the file, not added'))
     return 0
