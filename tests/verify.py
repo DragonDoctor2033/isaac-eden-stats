@@ -12,7 +12,8 @@ sys.stdout.reconfigure(encoding='utf-8')
 import eden_stats as es  # noqa: E402
 
 n = ok_stats = ok_hp = 0
-for row in csv.reader(open(os.path.join(HERE, 'sheet_2026-11-30.csv'), encoding='utf-8')):
+SHEET = os.path.join(HERE, 'sheet_2026-11-30.csv')     # author's private sheet export, not in the repo
+for row in (csv.reader(open(SHEET, encoding='utf-8')) if os.path.exists(SHEET) else []):
     if not row[1] or row[1].startswith('Seed') or not row[5]:
         continue
     r = es.compute(row[1])
