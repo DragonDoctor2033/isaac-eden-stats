@@ -521,6 +521,7 @@ class Watcher:
         self.run = None         # dict(seed, slot, kind, char, coll, trink, room)
         self.live = True        # lines arrive as the game writes them (wall clock means something)
         self.timing = None      # Eden run being played: dict(seed_str, frame, t, cut) for Finish Time
+        self.homes = {}         # seed_str -> frame when it entered Home (kept over Save & Quit / Continue)
 
     def track(self, s):
         """Finish Time. The game logs '[Frame N]' (game frames, 30/s, pauses not counted) on room and stage
@@ -533,6 +534,7 @@ class Watcher:
             return
         if 'Level::Init m_Stage 13,' in s and 'home' not in tm:
             tm['home'] = tm['frame']          # Home: the game's timer stops here (hidden for Dogma / The Beast)
+            self.homes[tm['seed_str']] = tm['frame']
             return
         m = RE_CUTSCENE.search(s)
         if m and m.group(1) != '1':           # 1 = intro
@@ -550,8 +552,7 @@ class Watcher:
             if tm['cut']:
                 home = tm.get('home')
                 v = fmt_time((home if home is not None else tm['frame']) / FPS)
-                note = 'finished: %s ending' % tm['cut'] + (' (time = entering Home, where the game timer stops; '
-                                                            'ending at %s)' % fmt_time(tm['frame'] / FPS)
+                note = 'finished: %s ending' % tm['cut'] + (' (time = entering Home, where the game timer stops)'
                                                             if home is not None else '')
                 print('%s  %s: %s in %s' % (_now(), tm['seed_str'], note, v))
                 set_finish(tm['seed_str'], v, note, self.xlsx)
@@ -569,6 +570,8 @@ class Watcher:
             self.timing = None
             if kind == 'Continue':            # Save & Quit, then Continue: keep timing that run
                 self.timing = dict(seed_str=m.group(1), frame=0, t=time.monotonic(), cut=None, cont=True)
+                if m.group(1) in self.homes:
+                    self.timing['home'] = self.homes[m.group(1)]
                 return
             if kind != 'New':
                 return            # Daily / Rerun / Net: not a fresh run start
