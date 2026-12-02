@@ -591,8 +591,8 @@ class Watcher:
                     print('%s  new run: character %d (not Eden), skipped' % (_now(), r['char']))
                     self.run = None
             return
-        if 'Room 1.2(Start Room)' in s or '(Start Room)' in s:
-            r['room'] = True
+        if not r['room'] and ('(Start Room)' in s or re.search(r'\] - Room \d', s)):
+            r['room'] = True                  # first room of the run (Greed: "Room 1.1011(Basement (copy))")
             return
         if r['room'] and r['spawn'] is None and 'SpawnRNG seed:' in s:
             m = re.search(r'SpawnRNG seed: (\d+)', s)
