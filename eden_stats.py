@@ -531,6 +531,9 @@ class Watcher:
         if m:
             tm.update(frame=int(m.group(1)), t=time.monotonic(), cut=None)
             return
+        if 'Level::Init m_Stage 13,' in s and 'home' not in tm:
+            tm['home'] = tm['frame']          # Home: the game's timer stops here (hidden for Dogma / The Beast)
+            return
         m = RE_CUTSCENE.search(s)
         if m and m.group(1) != '1':           # 1 = intro
             tm['cut'] = m.group(2)
@@ -545,9 +548,13 @@ class Watcher:
         if 'Menu Manager Init' in s:
             self.timing = None
             if tm['cut']:
-                v = fmt_time(tm['frame'] / FPS)
-                print('%s  %s: finished (%s ending) in %s' % (_now(), tm['seed_str'], tm['cut'], v))
-                set_finish(tm['seed_str'], v, 'finished: %s ending' % tm['cut'], self.xlsx)
+                home = tm.get('home')
+                v = fmt_time((home if home is not None else tm['frame']) / FPS)
+                note = 'finished: %s ending' % tm['cut'] + (' (time = entering Home, where the game timer stops; '
+                                                            'ending at %s)' % fmt_time(tm['frame'] / FPS)
+                                                            if home is not None else '')
+                print('%s  %s: %s in %s' % (_now(), tm['seed_str'], note, v))
+                set_finish(tm['seed_str'], v, note, self.xlsx)
 
     def line(self, s):
         m = RE_SLOT.search(s)
