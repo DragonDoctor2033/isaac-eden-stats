@@ -524,24 +524,37 @@ class Watcher:
         self.homes = {}         # seed_str -> frame when it entered Home (kept over Save & Quit / Continue)
 
     def track(self, s):
-        """Finish Time. The game logs '[Frame N]' (game frames, 30/s, pauses not counted) on room and stage
-        transitions. Win: an ending cutscene, then the main menu -> time of the last transition (the jump into
-        the chest etc.). Death: 'Game Over' has no frame -> last frame + wall clock since it (approximate)."""
+        """Finish Time. The game logs '[Frame N]' on room and stage transitions: the game frame counter, 30/s,
+        which is also the game's run timer (Game+0x264fc; it does not run during pause and transitions).
+        Win: an ending cutscene, then the main menu. If the last frame line is right before the ending (the jump
+        into the chest etc.), that frame is exact. The Beast is killed with no transition after Dogma's cutscene,
+        and 'Game Over' has no frame either: then last frame + wall clock since it, minus cutscene videos
+        (approximate; only while watching live)."""
         tm = self.timing
+        now = time.monotonic()
         m = RE_FRAME.search(s)
         if m:
-            tm.update(frame=int(m.group(1)), t=time.monotonic(), cut=None)
+            tm.update(frame=int(m.group(1)), t=now, video=0.0, vstart=None, cut=None, end_t=None)
+            return
+        if 'Creating video from data source' in s:
+            tm['vstart'] = now
+            return
+        if 'Destroying video clip' in s and tm.get('vstart') is not None:
+            tm['video'] = tm.get('video', 0.0) + now - tm['vstart']
+            tm['vstart'] = None
             return
         if 'Level::Init m_Stage 13,' in s and 'home' not in tm:
-            tm['home'] = tm['frame']          # Home: the game's timer stops here (hidden for Dogma / The Beast)
+            tm['home'] = tm['frame']
             self.homes[tm['seed_str']] = tm['frame']
             return
         m = RE_CUTSCENE.search(s)
         if m and m.group(1) != '1':           # 1 = intro
             tm['cut'] = m.group(2)
+            tm['exact'] = tm.get('video', 0.0) == 0.0 and tm.get('end_t') is None
+            tm['end_t'] = now
             return
         if 'Game Over.' in s:
-            sec = tm['frame'] / FPS + ((time.monotonic() - tm['t']) if self.live else 0)
+            sec = self._since_frame(tm, now)
             self.timing = None
             note = 'died at ~%s' % fmt_time(sec)
             print('%s  %s: %s' % (_now(), tm['seed_str'], note))
@@ -549,13 +562,26 @@ class Watcher:
             return
         if 'Menu Manager Init' in s:
             self.timing = None
-            if tm['cut']:
-                home = tm.get('home')
-                v = fmt_time((home if home is not None else tm['frame']) / FPS)
-                note = 'finished: %s ending' % tm['cut'] + (' (time = entering Home, where the game timer stops)'
-                                                            if home is not None else '')
-                print('%s  %s: %s in %s' % (_now(), tm['seed_str'], note, v))
-                set_finish(tm['seed_str'], v, note, self.xlsx)
+            if not tm.get('cut'):
+                return                        # Save & Quit / exit to menu: the run goes on later
+            if tm['exact']:
+                v, note = fmt_time(tm['frame'] / FPS), 'finished: %s ending' % tm['cut']
+            else:
+                v = fmt_time(self._since_frame(tm, tm['end_t']))
+                note = ('finished: %s ending, time approximate (no frame in the log after %s; wall clock '
+                        'minus cutscenes)' % (tm['cut'], fmt_time(tm['frame'] / FPS)))
+                if not self.live:
+                    v, note = '>' + fmt_time(tm['frame'] / FPS), note + ' - not watched live, lower bound only'
+            if tm.get('home') is not None:
+                note += '; entered Home at %s' % fmt_time(tm['home'] / FPS)
+            print('%s  %s: %s -> %s' % (_now(), tm['seed_str'], note, v))
+            set_finish(tm['seed_str'], v, note, self.xlsx)
+
+    def _since_frame(self, tm, t_end):
+        sec = tm['frame'] / FPS
+        if self.live:
+            sec += max(0.0, t_end - tm['t'] - tm.get('video', 0.0))
+        return sec
 
     def line(self, s):
         m = RE_SLOT.search(s)
@@ -634,7 +660,7 @@ def _now():
     return datetime.datetime.now().strftime('%H:%M:%S')
 
 
-def watch(xlsx, log=LOG, from_start=False, poll=1.0, once=False):
+def watch(xlsx, log=LOG, from_start=False, poll=0.25, once=False):
     w = Watcher(xlsx)
     w.live = not from_start
     pos = 0
