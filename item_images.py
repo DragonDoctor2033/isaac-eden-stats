@@ -143,5 +143,25 @@ class Images:
             self._cache[key] = data
         return self._cache[key]
 
+    def portrait(self, fname, height):
+        """Boss portrait (gfx/ui/boss), cropped to its picture and scaled to the given height."""
+        key = ('portrait', fname, height)
+        if key not in self._cache:
+            data = None
+            d = os.path.join(os.path.dirname(self.dir), 'ui', 'boss')
+            p = next((os.path.join(d, f) for f in (os.listdir(d) if os.path.isdir(d) else [])
+                      if f.lower() == fname.lower()), None)
+            if p:
+                from PIL import Image
+                im = Image.open(p).convert('RGBA')
+                im = im.crop(im.getbbox())
+                w = max(1, round(im.width * height / im.height))
+                im = im.resize((w, height), Image.LANCZOS)
+                b = io.BytesIO()
+                im.save(b, 'PNG')
+                data = b.getvalue()
+            self._cache[key] = data
+        return self._cache[key]
+
     def __len__(self):
         return len(self.files['collectibles'])

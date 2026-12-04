@@ -22,7 +22,7 @@ python eden_stats.py refresh — переделать картинки во вс
    (Или из консоли: python eden_stats.py)
 2. Играйте. На каждый новый забег за Эдема (или Порченого Эдема) в окне появится строка,
    и она же добавится в eden_runs.xlsx в этой же папке.
-   Колонки: #, Seed, Health, Passive, Active, Speed, Damage, Tears, Goal (для вас), Finish Time,
+   Колонки: #, Seed, Health, Passive, Active, Speed, Damage, Tears, Goal (для вас), Finish Time, Boss (финальный босс),
    персонаж, слот, дата, сверка.
 3. Остановить — закрыть окно или Ctrl+C.
 

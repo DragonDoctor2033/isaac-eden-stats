@@ -35,8 +35,23 @@ XLSX = os.path.join(OUTDIR, 'eden_runs.xlsx')
 EDEN_TYPES = {9: 'Eden', 30: 'Tainted Eden'}
 
 HEADERS = ['#', 'Seed:', 'Health:', 'Passive:', 'Active:', 'Speed:', 'Damage:', 'Tears:', 'Goal:',
-           'Finish Time:', 'Character:', 'Slot:', 'Date:', 'Check / notes:']
-WIDTHS = [5, 12, 16, 24, 24, 8, 8, 8, 12, 12, 13, 6, 17, 60]
+           'Finish Time:', 'Boss:', 'Character:', 'Slot:', 'Date:', 'Check / notes:']
+WIDTHS = [5, 12, 16, 24, 24, 8, 8, 8, 12, 12, 14, 13, 6, 17, 60]
+COL_FINISH, COL_BOSS, COL_NOTES = 10, 11, 15
+# ending cutscene id (log: "playing cutscene N (...)") -> final boss and its portrait in gfx/ui/boss
+ENDINGS = {14: ('It Lives', 'portrait_78.1_itlives.png'), 15: ('Satan', 'portrait_84.0_satan.png'),
+           16: ('Isaac', 'portrait_102.0_isaac.png'), 17: ('???', 'portrait_102.1_bluebaby.png'),
+           18: ('The Lamb', 'portrait_273.0_thelamb.png'), 19: ('Mega Satan', 'portrait_274.0_megasatan.png'),
+           20: ('Hush', 'portrait_407.0_hush.png'), 21: ('Ultra Greed', 'portrait_406.0_ultragreed.png'),
+           22: ('Delirium', 'portrait_delirium.png'), 23: ('Ultra Greedier', 'portrait_406.0_ultragreed.png'),
+           24: ('Mother', 'portrait_mother.png'), 25: ('Dogma', 'portrait_dogma.png'),
+           26: ('The Beast', 'portrait_the beast.png')}
+ENDINGS.update({i: ("Mom's Heart", 'portrait_78.0_momsheart.png') for i in range(4, 14)})
+BOSS_PORTRAIT = {n.lower(): f for n, f in ENDINGS.values()}
+CUT_TO_BOSS = {'Womb (It Lives!)': 'It Lives', 'Sheol': 'Satan', 'Cathedral': 'Isaac', 'Chest': '???',
+               'Dark Room': 'The Lamb', 'Mega Satan': 'Mega Satan', 'Blue Womb': 'Hush', 'Greed Mode': 'Ultra Greed',
+               'The Void': 'Delirium', 'Greedier': 'Ultra Greedier', 'Mother': 'Mother', 'Dogma': 'Dogma',
+               'The Beast': 'The Beast'}
 
 
 def _xml():
@@ -362,7 +377,7 @@ def apply_log_items(row, logged_coll):
 
 def row_values(row, n):
     return [n, row['seed_str'], row['health'], row['passive'], row['active'], row['speed'], row['damage'],
-            row['tears'], None, None, row['character'],
+            row['tears'], None, None, None, row['character'],
             row['slot'], row.get('date') or datetime.datetime.now().strftime('%Y-%m-%d %H:%M'),
             '; '.join(row['notes'])]
 
@@ -383,7 +398,14 @@ def _open_book(path):
     from openpyxl.styles import Font
     if os.path.exists(path):
         wb = openpyxl.load_workbook(path)
-        return wb, wb.active
+        ws = wb.active
+        if str(ws.cell(1, COL_BOSS).value or '').strip() != 'Boss:':    # file from v1.2 or older: add the column
+            ws.insert_cols(COL_BOSS)
+            ws.cell(1, COL_BOSS).value = 'Boss:'
+            ws.cell(1, COL_BOSS).font = Font(bold=True)
+            for i, w in enumerate(WIDTHS):
+                ws.column_dimensions[openpyxl.utils.get_column_letter(i + 1)].width = w
+        return wb, ws
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = 'Eden'
@@ -450,6 +472,26 @@ def place_images(ws, imgs):
             elif cell.value is None:          # pictures off / missing: back to names
                 cell.value = ', '.join(edencore.coll_name(i) for i in ids)
                 cell.comment = None
+        cell = ws.cell(r, COL_BOSS)
+        if cell.value is None and cell.comment is None:      # older rows: the ending is in the notes
+            m = re.search(r'finished: (.+?) ending', str(ws.cell(r, COL_NOTES).value or ''))
+            if m:
+                c = m.group(1)
+                cell.value = CUT_TO_BOSS.get(c) or ("Mom's Heart" if c.startswith('Womb (') else None)
+        name = cell.comment.text if cell.comment and cell.value is None else cell.value
+        if isinstance(name, str) and name.lower() in BOSS_PORTRAIT:
+            data = imgs.portrait(BOSS_PORTRAIT[name.lower()], px) if imgs else None
+            if data:
+                cell.value, cell.comment = None, Comment(name, 'eden_stats', width=120, height=30)
+                im = Image(io.BytesIO(data))
+                w = im.width
+                im.anchor = OneCellAnchor(
+                    _from=AnchorMarker(col=COL_BOSS - 1, colOff=pixels_to_EMU(4), row=r - 1, rowOff=pixels_to_EMU(3)),
+                    ext=XDRPositiveSize2D(pixels_to_EMU(w), pixels_to_EMU(px)))
+                ws.add_image(im)
+                any_pic = True
+            elif cell.value is None:
+                cell.value, cell.comment = name, None
         if any_pic:
             ws.row_dimensions[r].height = (px + 6) * 0.75
         elif ws.row_dimensions[r].height in {(s + 6) * 0.75 for s in range(16, 129)}:
@@ -495,16 +537,18 @@ def fmt_time(sec):
     return '%d:%02d:%02d' % (sec // 3600, sec // 60 % 60, sec % 60) if sec >= 3600 else '%d:%02d' % (sec // 60, sec % 60)
 
 
-def set_finish(seed_str, value, note, path=XLSX):
+def set_finish(seed_str, value, note, path=XLSX, boss=None):
     """Finish Time (and a note) for the row with this seed. Returns False if there is no such row."""
     while True:
         try:
             wb, ws = _open_book(path)
             for r in range(2, ws.max_row + 1):
                 if str(ws.cell(r, 2).value).strip().upper() == seed_str:
-                    ws.cell(r, 10).value = value
-                    old = ws.cell(r, 14).value or ''
-                    ws.cell(r, 14).value = (old + '; ' if old else '') + note
+                    ws.cell(r, COL_FINISH).value = value
+                    if boss:
+                        ws.cell(r, COL_BOSS).value, ws.cell(r, COL_BOSS).comment = boss, None
+                    old = ws.cell(r, COL_NOTES).value or ''
+                    ws.cell(r, COL_NOTES).value = (old + '; ' if old else '') + note
                     place_images(ws, IMAGES)
                     wb.save(path)
                     return True
@@ -550,6 +594,7 @@ class Watcher:
         m = RE_CUTSCENE.search(s)
         if m and m.group(1) != '1':           # 1 = intro
             tm['cut'] = m.group(2)
+            tm['boss'] = ENDINGS.get(int(m.group(1)), (None,))[0]
             tm['exact'] = tm.get('video', 0.0) == 0.0 and tm.get('end_t') is None
             tm['end_t'] = now
             return
@@ -575,7 +620,7 @@ class Watcher:
             if tm.get('home') is not None:
                 note += '; entered Home at %s' % fmt_time(tm['home'] / FPS)
             print('%s  %s: %s -> %s' % (_now(), tm['seed_str'], note, v))
-            set_finish(tm['seed_str'], v, note, self.xlsx)
+            set_finish(tm['seed_str'], v, note, self.xlsx, tm.get('boss'))
 
     def _since_frame(self, tm, t_end):
         sec = tm['frame'] / FPS
