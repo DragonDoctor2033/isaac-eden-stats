@@ -38,20 +38,16 @@ HEADERS = ['#', 'Seed:', 'Health:', 'Passive:', 'Active:', 'Speed:', 'Damage:', 
            'Finish Time:', 'Boss:', 'Character:', 'Slot:', 'Date:', 'Check / notes:']
 WIDTHS = [5, 12, 16, 24, 24, 8, 8, 8, 12, 12, 14, 13, 6, 17, 60]
 COL_FINISH, COL_BOSS, COL_NOTES = 10, 11, 15
-# ending cutscene id (log: "playing cutscene N (...)") -> final boss and its portrait in gfx/ui/boss
-ENDINGS = {14: ('It Lives', 'portrait_78.1_itlives.png'), 15: ('Satan', 'portrait_84.0_satan.png'),
-           16: ('Isaac', 'portrait_102.0_isaac.png'), 17: ('???', 'portrait_102.1_bluebaby.png'),
-           18: ('The Lamb', 'portrait_273.0_thelamb.png'), 19: ('Mega Satan', 'portrait_274.0_megasatan.png'),
-           20: ('Hush', 'portrait_407.0_hush.png'), 21: ('Ultra Greed', 'portrait_406.0_ultragreed.png'),
-           22: ('Delirium', 'portrait_delirium.png'), 23: ('Ultra Greedier', 'portrait_406.0_ultragreed.png'),
-           24: ('Mother', 'portrait_mother.png'), 25: ('Dogma', 'portrait_dogma.png'),
+# ending cutscene id (log: "playing cutscene N (...)") -> final boss and its portrait in gfx/ui/boss.
+# Only the final goals; other endings (Mom's Heart, Isaac, Satan, Hush, Greed) leave the Boss column empty.
+ENDINGS = {17: ('???', 'portrait_102.1_bluebaby.png'), 18: ('The Lamb', 'portrait_273.0_thelamb.png'),
+           19: ('Mega Satan', 'portrait_274.0_megasatan.png'), 22: ('Delirium', 'portrait_delirium.png'),
+           23: ('Ultra Greedier', 'portrait_406.0_ultragreed.png'), 24: ('Mother', 'portrait_mother.png'),
+           25: ('Dogma', 'portrait_dogma.png'),
            26: ('The Beast', 'portrait_dogma.png')}   # the game has no Beast portrait file
-ENDINGS.update({i: ("Mom's Heart", 'portrait_78.0_momsheart.png') for i in range(4, 14)})
 BOSS_PORTRAIT = {n.lower(): f for n, f in ENDINGS.values()}
-CUT_TO_BOSS = {'Womb (It Lives!)': 'It Lives', 'Sheol': 'Satan', 'Cathedral': 'Isaac', 'Chest': '???',
-               'Dark Room': 'The Lamb', 'Mega Satan': 'Mega Satan', 'Blue Womb': 'Hush', 'Greed Mode': 'Ultra Greed',
-               'The Void': 'Delirium', 'Greedier': 'Ultra Greedier', 'Mother': 'Mother', 'Dogma': 'Dogma',
-               'The Beast': 'The Beast'}
+CUT_TO_BOSS = {'Chest': '???', 'Dark Room': 'The Lamb', 'Mega Satan': 'Mega Satan', 'The Void': 'Delirium',
+               'Greedier': 'Ultra Greedier', 'Mother': 'Mother', 'Dogma': 'Dogma', 'The Beast': 'The Beast'}
 
 
 def _xml():
@@ -477,7 +473,7 @@ def place_images(ws, imgs):
             m = re.search(r'finished: (.+?) ending', str(ws.cell(r, COL_NOTES).value or ''))
             if m:
                 c = m.group(1)
-                cell.value = CUT_TO_BOSS.get(c) or ("Mom's Heart" if c.startswith('Womb (') else None)
+                cell.value = CUT_TO_BOSS.get(c)
         name = cell.comment.text if cell.comment and cell.value is None else cell.value
         if isinstance(name, str) and name.lower() in BOSS_PORTRAIT:
             data = imgs.portrait(BOSS_PORTRAIT[name.lower()], px) if imgs else None
