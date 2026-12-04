@@ -45,7 +45,7 @@ ENDINGS = {14: ('It Lives', 'portrait_78.1_itlives.png'), 15: ('Satan', 'portrai
            20: ('Hush', 'portrait_407.0_hush.png'), 21: ('Ultra Greed', 'portrait_406.0_ultragreed.png'),
            22: ('Delirium', 'portrait_delirium.png'), 23: ('Ultra Greedier', 'portrait_406.0_ultragreed.png'),
            24: ('Mother', 'portrait_mother.png'), 25: ('Dogma', 'portrait_dogma.png'),
-           26: ('The Beast', 'portrait_the beast.png')}
+           26: ('The Beast', 'portrait_dogma.png')}   # the game has no Beast portrait file
 ENDINGS.update({i: ("Mom's Heart", 'portrait_78.0_momsheart.png') for i in range(4, 14)})
 BOSS_PORTRAIT = {n.lower(): f for n, f in ENDINGS.values()}
 CUT_TO_BOSS = {'Womb (It Lives!)': 'It Lives', 'Sheol': 'Satan', 'Cathedral': 'Isaac', 'Chest': '???',
