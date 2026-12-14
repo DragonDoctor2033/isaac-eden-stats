@@ -256,6 +256,23 @@ def hearts_text(red, soul, black=0, empty=0):
             part(black, '\U0001f5a4'))
 
 
+# extra lives as the HUD shows them ("x1" next to the hearts)
+EXTRA_LIFE_ITEMS = {11: 1, 81: 9, 161: 1, 311: 1, 332: 1, 688: 1}   # 1up!, Dead Cat, Ankh, Judas' Shadow,
+                                                                     # Lazarus' Rags, Inner Child
+CHANCE_LIFE_ITEMS = (212,)                                           # Guppy's Collar: 50% revive
+EXTRA_LIFE_TRINKETS = {23: 1}                                        # Missing Poster
+CHANCE_LIFE_TRINKETS = (28,)                                         # Broken Ankh: 22% revive
+
+
+def extra_lives_text(items, trinket):
+    t = (trinket or 0) & 0x7fff
+    n = sum(EXTRA_LIFE_ITEMS.get(i, 0) for i in items) + EXTRA_LIFE_TRINKETS.get(t, 0)
+    chance = any(i in CHANCE_LIFE_ITEMS for i in items) or t in CHANCE_LIFE_TRINKETS
+    if not n and not chance:
+        return ''
+    return ' x%s%s' % (n if n else '', '?' if chance else '')
+
+
 # --------------------------------------------------------------------------- save (read-only)
 def find_save(slot):
     roots = [os.path.expandvars(r'%ProgramFiles(x86)%\Steam\userdata'), r'C:\Program Files (x86)\Steam\userdata']
@@ -337,7 +354,8 @@ def compute(seed, slot=None, character=9, spawn=None):
         ach = achievements(slot)
         if ach and ach[0] < ach[1]:
             notes.append('slot %d has %d/%d achievements: items computed as if all unlocked' % ((slot,) + ach))
-    return dict(seed=r['seed'], seed_str=r['seed_str'], health=hearts_text(red, soul, black, empty),
+    return dict(seed=r['seed'], seed_str=r['seed_str'], health=hearts_text(red, soul, black, empty) + extra_lives_text(
+                    [i for i in (r['active'], r['passive']) if i], r['trinket']),
                 passive=r['passive_name'] or '', active=r['active_name'] or '',
                 speed=round(speed, 2), damage=round(damage, 2), tears=round(tears, 2),
                 character=EDEN_TYPES.get(character, str(character)), slot=slot or '',
