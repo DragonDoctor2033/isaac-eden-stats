@@ -27,6 +27,7 @@ import rand_et_missingno  # noqa: E402
 import rand_zodiac_purity  # noqa: E402
 import rand_trinkets  # noqa: E402
 import item_images  # noqa: E402
+import rand_curses  # noqa: E402
 
 eden = edencore
 LOG = os.path.join(os.path.expandvars('%USERPROFILE%'), 'Documents', 'My Games',
@@ -299,7 +300,12 @@ def achievements(slot):
 
 
 # --------------------------------------------------------------------------- one run -> row
-def compute(seed, slot=None, character=9, spawn=None):
+LOG_CURSES = {'Curse of Darkness': 1, 'Curse of the Labyrinth': 2, 'Curse of the Lost': 4, 'Curse of the Unknown': 8,
+              'Curse of the Cursed': 0x10, 'Curse of Maze': 0x20, 'Curse of Blind': 0x40, 'Curse of the Giant': 0x80}
+
+
+def compute(seed, slot=None, character=9, spawn=None, curses=None, difficulty=0):
+    """curses: floor-1 curse bitmask from log.txt; None = predict it from the seed (rand_curses, needs difficulty)."""
     r = eden.eden_start(seed)
     st = r['stats']
     xml = _xml()
@@ -354,8 +360,21 @@ def compute(seed, slot=None, character=9, spawn=None):
         ach = achievements(slot)
         if ach and ach[0] < ach[1]:
             notes.append('slot %d has %d/%d achievements: items computed as if all unlocked' % ((slot,) + ach))
-    return dict(seed=r['seed'], seed_str=r['seed_str'], health=hearts_text(red, soul, black, empty) + extra_lives_text(
-                    [i for i in (r['active'], r['passive']) if i], r['trinket']),
+    health = hearts_text(red, soul, black, empty) + extra_lives_text(
+        [i for i in (r['active'], r['passive']) if i], r['trinket'])
+    if curses is None:
+        try:
+            curses = rand_curses.from_save(r['seed'], slot or 1, difficulty)
+            src = ' (computed from the seed, %s)' % ('hard' if difficulty == 1 else 'normal')
+        except Exception:
+            curses, src = 0, ''
+    else:
+        src = ''
+    if curses:
+        notes.append('floor 1: %s%s' % (', '.join(n for n, b in LOG_CURSES.items() if curses & b), src))
+    if curses & 8:
+        health = '?'                      # Curse of the Unknown: the HUD does not show health
+    return dict(seed=r['seed'], seed_str=r['seed_str'], health=health,
                 passive=r['passive_name'] or '', active=r['active_name'] or '',
                 speed=round(speed, 2), damage=round(damage, 2), tears=round(tears, 2),
                 character=EDEN_TYPES.get(character, str(character)), slot=slot or '',
@@ -661,7 +680,7 @@ class Watcher:
             if kind != 'New':
                 return            # Daily / Rerun / Net: not a fresh run start
             self.run = dict(seed=int(m.group(2)), slot=int(m.group(4)), log_slot=self.slot, char=None,
-                            coll=[], trink=[], room=False, spawn=None)
+                            coll=[], trink=[], room=False, spawn=None, curses=0)
             return
         if self.timing is not None:
             if self.timing.get('cont') and RE_PLAYER.search(s) and int(RE_PLAYER.search(s).group(1)) not in EDEN_TYPES:
@@ -678,6 +697,11 @@ class Watcher:
                 if r['char'] not in EDEN_TYPES:
                     print('%s  new run: character %d (not Eden), skipped' % (_now(), r['char']))
                     self.run = None
+            return
+        if not r['room'] and s.startswith('[INFO] - Curse of'):
+            for name, bit in LOG_CURSES.items():
+                if s[9:].rstrip(' !\r') == name:
+                    r['curses'] |= bit
             return
         if not r['room'] and ('(Start Room)' in s or re.search(r'\] - Room \d', s)):
             r['room'] = True                  # first room of the run (Greed: "Room 1.1011(Basement (copy))")
@@ -699,7 +723,7 @@ class Watcher:
         if not r or r['char'] not in EDEN_TYPES:
             return
         slot = r['slot'] or r['log_slot']
-        row = compute(r['seed'], slot, r['char'], r['spawn'])
+        row = compute(r['seed'], slot, r['char'], r['spawn'], r['curses'])
         if r['log_slot'] and r['log_slot'] != r['slot']:
             row['notes'].append('slot: seed line says %d, last loaded save %d' % (r['slot'], r['log_slot']))
         ok, msg = check_against_log(row, r['coll'], r['trink'])
@@ -847,6 +871,7 @@ def main(argv):
     ap.add_argument('seed', nargs='+', help='seed like "XK10 E1L2" (or XK10E1L2)')
     ap.add_argument('--slot', type=int, default=1, help='save slot (only used for the unlock warning; default 1)')
     ap.add_argument('--tainted', action='store_true', help='Tainted Eden (same start as Eden)')
+    ap.add_argument('--hard', action='store_true', help='hard difficulty (only changes the floor-1 curse chance)')
     ap.add_argument('--add', action='store_true', help='also add the row to the xlsx')
     _img_args(ap)
     ap.add_argument('--xlsx', default=XLSX)
@@ -867,7 +892,7 @@ def main(argv):
             spawn = next((sp for sd, sp, _ in reversed(rand_trinkets.log_runs()) if sd == num), None)
         except (OSError, ValueError):
             pass
-    row = compute(s, a.slot, 30 if a.tainted else 9, spawn)
+    row = compute(s, a.slot, 30 if a.tainted else 9, spawn, difficulty=1 if a.hard else 0)
     print_row(row)
     if a.add:
         setup_images(a)

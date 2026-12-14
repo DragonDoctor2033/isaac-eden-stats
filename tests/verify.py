@@ -16,7 +16,7 @@ SHEET = os.path.join(HERE, 'sheet_2026-11-30.csv')     # author's private sheet 
 for row in (csv.reader(open(SHEET, encoding='utf-8')) if os.path.exists(SHEET) else []):
     if not row[1] or row[1].startswith('Seed') or not row[5]:
         continue
-    r = es.compute(row[1])
+    r = es.compute(row[1], difficulty=1)   # the sheet's runs were on Hard (floor-1 curses: 59/59 vs 55/59)
     sheet = tuple(float(row[i]) for i in (5, 6, 7))
     calc = (r['speed'], r['damage'], r['tears'])
     n += 1

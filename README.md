@@ -24,6 +24,7 @@
 ```
 python eden_stats.py "XK10 E1L2"          показать
 python eden_stats.py "XK10 E1L2" --add    и добавить строку в таблицу
+python eden_stats.py "XK10 E1L2" --hard   сложность Hard (влияет только на шанс проклятия 1-го этажа)
 ```
 
 ## Картинки предметов
@@ -56,7 +57,7 @@ python eden_stats.py "XK10 E1L2" --add    и добавить строку в т
 | Колонка | Что там |
 |---|---|
 | Seed | сид забега |
-| Health | сердца: ❤️ контейнер, 🤍 пустой контейнер, 💙 синее, 🖤 чёрное (с учётом сердец от стартовых предметов и брелока); доп. жизни как в HUD: `x1` (1up!, Ankh, Lazarus' Rags, Judas' Shadow, Inner Child, Missing Poster), `x9` (Dead Cat), `?` — жизнь с шансом (Guppy's Collar, Broken Ankh) |
+| Health | `?` если на первом этаже Curse of the Unknown (HUD не показывает сердца); иначе сердца: ❤️ контейнер, 🤍 пустой контейнер, 💙 синее, 🖤 чёрное (с учётом сердец от стартовых предметов и брелока); доп. жизни как в HUD: `x1` (1up!, Ankh, Lazarus' Rags, Judas' Shadow, Inner Child, Missing Poster), `x9` (Dead Cat), `?` — жизнь с шансом (Guppy's Collar, Broken Ankh) |
 | Passive / Active | стартовые предметы (картинкой, название в примечании) |
 | Speed / Damage / Tears | итоговые статы на старте, с учётом предметов и брелока |
 | Goal | пусто, для вас |
@@ -98,6 +99,7 @@ python eden_stats.py "XK10 E1L2" --add    и добавить строку в т
 ## Для разработчика
 - `eden_stats.py` — ватчер лога, расчёт итоговых статов, запись xlsx.
 - `edencore.py` — расчёт старта Эдема по сиду (RNG игры, предметы, сердца, статы), данные в `data/eden_data.json`.
+- `rand_curses.py` — проклятие 1-го этажа по сиду (для ручного режима; ватчер берёт его из лога), заметки в `research/re_curses.md`.
 - `item_images.py` — поиск игры и распакованных картинок, запуск ResourceExtractor.
 - `rand_et_missingno.py`, `rand_zodiac_purity.py`, `rand_trinkets.py` — «случайные» эффекты, заметки в `research/re_*.md`
   (адреса в isaac-ng.exe v1.9.7.20).
