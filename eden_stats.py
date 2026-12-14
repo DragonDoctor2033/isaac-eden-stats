@@ -304,7 +304,7 @@ LOG_CURSES = {'Curse of Darkness': 1, 'Curse of the Labyrinth': 2, 'Curse of the
               'Curse of the Cursed': 0x10, 'Curse of Maze': 0x20, 'Curse of Blind': 0x40, 'Curse of the Giant': 0x80}
 
 
-def compute(seed, slot=None, character=9, spawn=None, curses=None, difficulty=0):
+def compute(seed, slot=None, character=9, spawn=None, curses=None, difficulty=1):
     """curses: floor-1 curse bitmask from log.txt; None = predict it from the seed (rand_curses, needs difficulty)."""
     r = eden.eden_start(seed)
     st = r['stats']
@@ -871,7 +871,8 @@ def main(argv):
     ap.add_argument('seed', nargs='+', help='seed like "XK10 E1L2" (or XK10E1L2)')
     ap.add_argument('--slot', type=int, default=1, help='save slot (only used for the unlock warning; default 1)')
     ap.add_argument('--tainted', action='store_true', help='Tainted Eden (same start as Eden)')
-    ap.add_argument('--hard', action='store_true', help='hard difficulty (only changes the floor-1 curse chance)')
+    ap.add_argument('--normal', action='store_true', help='normal difficulty; default is hard (only changes the floor-1 curse chance)')
+    ap.add_argument('--hard', action='store_true', help=argparse.SUPPRESS)  # hard is the default; kept for old commands
     ap.add_argument('--add', action='store_true', help='also add the row to the xlsx')
     _img_args(ap)
     ap.add_argument('--xlsx', default=XLSX)
@@ -892,7 +893,7 @@ def main(argv):
             spawn = next((sp for sd, sp, _ in reversed(rand_trinkets.log_runs()) if sd == num), None)
         except (OSError, ValueError):
             pass
-    row = compute(s, a.slot, 30 if a.tainted else 9, spawn, difficulty=1 if a.hard else 0)
+    row = compute(s, a.slot, 30 if a.tainted else 9, spawn, difficulty=0 if a.normal else 1)
     print_row(row)
     if a.add:
         setup_images(a)

@@ -24,7 +24,7 @@
 ```
 python eden_stats.py "XK10 E1L2"          показать
 python eden_stats.py "XK10 E1L2" --add    и добавить строку в таблицу
-python eden_stats.py "XK10 E1L2" --hard   сложность Hard (влияет только на шанс проклятия 1-го этажа)
+python eden_stats.py "XK10 E1L2" --normal сложность Normal (по умолчанию Hard; влияет только на шанс проклятия 1-го этажа)
 ```
 
 ## Картинки предметов
